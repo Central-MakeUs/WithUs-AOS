@@ -1,5 +1,6 @@
 package com.widthus.app.screen
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,12 +36,13 @@ fun MainBottomNavigationBar(
         HorizontalDivider(
             modifier = Modifier.fillMaxWidth(),
             thickness = 1.dp,
-            color = Color(0xFFF8F8F8) // 연한 회색 (아이콘의 Gray보다 더 연한 색 추천)
+            color = Color(0xFFD2D2D2) // 연한 회색 (아이콘의 Gray보다 더 연한 색 추천)
         )
 
         NavigationBar(
             containerColor = Color.White,
-            tonalElevation = 8.dp
+            tonalElevation = 8.dp,
+            modifier = Modifier.background(Color(0xFFF8F8F8))
         ) {
             items.forEach { item ->
                 val isSelected = currentRoute == item.route

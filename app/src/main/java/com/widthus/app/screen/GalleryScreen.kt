@@ -66,12 +66,14 @@ import coil.compose.AsyncImage
 import com.widthus.app.model.GridItem
 import com.widthus.app.model.MemorySet
 import com.widthus.app.model.QuestionAnswer
+import com.widthus.app.utils.LoadingManager
 import com.widthus.app.utils.Utils.shareImage
 import com.widthus.app.viewmodel.MainViewModel
 import com.withus.app.R
 import kotlinx.coroutines.launch
 import org.withus.app.debug
 import org.withus.app.model.ArchiveDetailItem
+import org.withus.app.model.ArchiveItemRequest
 import org.withus.app.model.ArchiveQuestionItem
 import org.withus.app.model.ArchiveUserAnswerInfo
 import org.withus.app.model.CalendarDayInfo
@@ -91,13 +93,16 @@ enum class ViewMode { LATEST, CALENDAR, QUESTION }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GalleryScreen(
-    viewModel: MainViewModel = hiltViewModel(),
+    viewModel: MainViewModel,
 ) {
     var selectedQuestionIndex by remember { mutableStateOf<Int?>(null) }
     var viewMode by remember { mutableStateOf(ViewMode.LATEST) }
     var isSelectionMode by remember { mutableStateOf(false) }
-    val selectedIds = remember { mutableStateListOf<Long>() } // ID를 Int(coupleQuestionId)로 관리
-    var showDeleteDialog by remember { mutableStateOf(false) }
+    val selectedIndices = remember { mutableStateListOf<Int>() }
+    // 상태 관리 변수 추가
+    var showDeleteBottomSheet by remember { mutableStateOf(false) } // 바텀 시트 띄우기
+    var showSingleDeleteDialog by remember { mutableStateOf(false) } // 개별 삭제 확인용
+    var showBulkDeleteDialog by remember { mutableStateOf(false) }   // 전체 삭제 확인용 (CommonConfirmDialog)
 
     val isEmpty = when (viewMode) {
         ViewMode.LATEST -> viewModel.archiveItems.isEmpty()
@@ -141,8 +146,7 @@ fun GalleryScreen(
                     viewModel.detailList = emptyList() // 데이터 초기화
                 },
                 onDelete = {
-                    // 삭제 API 연결
-                    showDeleteDialog = true
+                    showSingleDeleteDialog = true
                 },
                 isQuestion = viewMode == ViewMode.QUESTION
             )
@@ -164,10 +168,9 @@ fun GalleryScreen(
                                 )
                             },
                             actions = {
-                                // 기존에 사용하던 actions 로직을 그대로 넣으면 됩니다.
                                 if (!isSelectionMode) {
                                     if (viewMode == ViewMode.LATEST) {
-                                        IconButton(onClick = { isSelectionMode = true }) {
+                                        IconButton(onClick = { showDeleteBottomSheet = true }) {
                                             Icon(
                                                 imageVector = Icons.Default.MoreHoriz,
                                                 contentDescription = "더보기",
@@ -178,8 +181,9 @@ fun GalleryScreen(
 
                                 } else {
                                     TextButton(onClick = {
+                                        showDeleteBottomSheet = false
                                         isSelectionMode = false
-                                        selectedIds.clear()
+                                        selectedIndices.clear()
                                     }) {
                                         Text("취소", color = Color.Black)
                                     }
@@ -213,15 +217,19 @@ fun GalleryScreen(
                                 .navigationBarsPadding() // 네비게이션 바(제스처 바) 영역 확보
                         ) {
                             // 1. 삭제하기 버튼
-                            val isAnySelected = selectedIds.isNotEmpty()
+                            val isAnySelected = selectedIndices.isNotEmpty()
 
                             Button(
-                                onClick = { showDeleteDialog = true },
+                                onClick = { showSingleDeleteDialog = true },
                                 enabled = isAnySelected, // 선택된 게 없으면 비활성화
                                 colors = ButtonDefaults.buttonColors(
                                     // 선택되면 검은색, 아니면 연한 회색
-                                    containerColor = if (isAnySelected) Color.Black else Color(0xFFF3F3F3),
-                                    contentColor = if (isAnySelected) Color.White else Color(0xFFBDBDBD),
+                                    containerColor = if (isAnySelected) Color.Black else Color(
+                                        0xFFF3F3F3
+                                    ),
+                                    contentColor = if (isAnySelected) Color.White else Color(
+                                        0xFFBDBDBD
+                                    ),
                                     disabledContainerColor = Color(0xFFF3F3F3),
                                     disabledContentColor = Color(0xFFBDBDBD)
                                 ),
@@ -231,7 +239,7 @@ fun GalleryScreen(
                                     .height(56.dp)
                             ) {
                                 Text(
-                                    text = if (isAnySelected) "${selectedIds.size}장의 사진 삭제하기" else "삭제하기",
+                                    text = if (isAnySelected) "${selectedIndices.size}장의 사진 삭제하기" else "삭제하기",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -239,32 +247,29 @@ fun GalleryScreen(
 
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            if (isAnySelected) {
-                                // 2. 돌아가기 버튼 (텍스트 형태)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp) // 터치 영역 확보
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            isSelectionMode = false
-                                            selectedIds.clear()
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "돌아가기",
-                                        color = Color.Black,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
+                            // 2. 돌아가기 버튼 (텍스트 형태)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp) // 터치 영역 확보
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        isSelectionMode = false
+                                        selectedIndices.clear()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "돌아가기",
+                                    color = Color.Black,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
                             }
                         }
                     }
                 }) { paddingValues ->
-
-                    if (isEmpty && !viewModel.isLoading) {
+                    if (isEmpty && !LoadingManager.isLoading) {
                         ArchiveEmptyView()
                     } else {
                         Column(
@@ -280,16 +285,17 @@ fun GalleryScreen(
                                         LatestGridView(
                                             items = viewModel.archiveItems,
                                             isSelectionMode = isSelectionMode,
-                                            selectedIds = selectedIds,
-                                            onToggleSelect = { id ->
-                                                // 선택 로직: 리스트에 있으면 제거, 없으면 추가
-                                                if (selectedIds.contains(id)) selectedIds.remove(id)
-                                                else selectedIds.add(id)
+                                            selectedIndices = selectedIndices, // 이름 변경 전달
+                                            onToggleSelect = { index ->
+                                                if (selectedIndices.contains(index)) selectedIndices.remove(
+                                                    index
+                                                )
+                                                else selectedIndices.add(index)
                                             },
-                                            onLongClick = { id ->
+                                            onLongClick = { index ->
                                                 if (!isSelectionMode) {
                                                     isSelectionMode = true
-                                                    selectedIds.add(id)
+                                                    selectedIndices.add(index)
                                                 }
                                             },
                                             onItemClick = { index ->
@@ -305,9 +311,7 @@ fun GalleryScreen(
                                                 // 3. 인덱스 설정 (이 값이 null이 아니게 되어 상세 화면이 뜸)
                                                 selectedQuestionIndex = index
                                             },
-                                            loadMore = {
-                                                viewModel.fetchArchives() // 스크롤 하단 도달 시 추가 데이터 로드
-                                            })
+                                            loadMore = { viewModel.fetchArchives() })
                                     }
 
                                     ViewMode.CALENDAR -> {
@@ -337,22 +341,82 @@ fun GalleryScreen(
                 }
             }
         }
-        if (showDeleteDialog) {
-            DeleteConfirmDialog(
-                count = if (selectedQuestionIndex != null) 1 else selectedIds.size,
-                onDismiss = { showDeleteDialog = false },
+
+        if (showDeleteBottomSheet) {
+            ArchiveActionBottomSheet(
+                showSheet = showDeleteBottomSheet,
+                onDismiss = { showDeleteBottomSheet = false },
+                onBulkDeleteClick = {
+                    showDeleteBottomSheet = false
+                    showBulkDeleteDialog = true // 전체 삭제 다이얼로그 띄우기
+                },
+                onSingleDeleteClick = {
+                    showDeleteBottomSheet = false
+                    isSelectionMode = true
+                }
+            )
+        }
+
+        // 2. 전체 삭제 확인 다이얼로그
+        if (showBulkDeleteDialog) {
+            CommonConfirmDialog(
+                title = "전체 삭제",
+                content = "현재 보고 있는 기록을 모두 삭제하시겠습니까?\n삭제 후에는 복구할 수 없습니다.",
+                confirmText = "삭제하기",
+                onDismiss = { showBulkDeleteDialog = false },
                 onConfirm = {
-                    // 삭제 로직 호출 (viewModel.delete...)
-                    showDeleteDialog = false
+                    showBulkDeleteDialog = false
+
+                    val bulkItems = viewModel.archiveItems.map {
+                        ArchiveItemRequest(
+                            archiveType = it.second.archiveType,
+                            id = it.second.id,
+                            date = it.first
+                        )
+                    }
+                    viewModel.deleteBulkArchives(bulkItems)
+                    selectedQuestionIndex = null
+                }
+            )
+        }
+
+        if (showSingleDeleteDialog) {
+            DeleteConfirmDialog(
+                count = if (selectedQuestionIndex != null) 1 else selectedIndices.size,
+                onDismiss = { showSingleDeleteDialog = false },
+                onConfirm = {
+                    showSingleDeleteDialog = false
 
                     if (selectedQuestionIndex != null) {
-                        // 상세 화면에서 삭제한 경우
+                        // [Case A] 상세 화면에서 삭제
+                        val currentItem = detailDataList[viewModel.scrollIndex]
+                        debug("currentItem archiveType : ${currentItem.archiveType}")
+                        viewModel.deleteSingleArchive(
+                            archiveType = currentItem.archiveType,
+                            id = currentItem.coupleQuestionId,
+                            date = currentItem.date
+                        )
                         selectedQuestionIndex = null
                     } else {
-                        // 리스트에서 삭제한 경우
-                        isSelectionMode = false
-                        selectedIds.clear()
+                        // [Case B] 인덱스를 기반으로 선택된 아이템들 추출
+                        val bulkItems = selectedIndices.mapNotNull { index ->
+                            viewModel.archiveItems.getOrNull(index)?.let { (date, info) ->
+                                ArchiveItemRequest(
+                                    archiveType = info.archiveType,
+                                    id = info.id,
+                                    date = date
+                                )
+                            }
+                        }
+
+                        if (bulkItems.isNotEmpty()) {
+                            viewModel.deleteBulkArchives(bulkItems)
+                        }
                     }
+
+                    // 공통 초기화
+                    isSelectionMode = false
+                    selectedIndices.clear()
                 }
             )
         }
@@ -387,16 +451,15 @@ fun ToggleOption(
     }
 }
 
-// 2. 최신순 그리드 뷰 (날짜 배지 + 선택 체크박스)
 @OptIn(ExperimentalFoundationApi::class)
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
 fun LatestGridView(
     items: List<Pair<String, ArchiveUserAnswerInfo>>,
     isSelectionMode: Boolean,
-    selectedIds: List<Long>,
-    onToggleSelect: (Long) -> Unit,
-    onLongClick: (Long) -> Unit,
+    selectedIndices: List<Int>, // 1. selectedIds -> selectedIndices (Int 리스트)
+    onToggleSelect: (Int) -> Unit, // 2. Long -> Int (인덱스 전달)
+    onLongClick: (Int) -> Unit,   // 3. Long -> Int (인덱스 전달)
     onItemClick: (Int) -> Unit,
     loadMore: () -> Unit
 ) {
@@ -417,7 +480,6 @@ fun LatestGridView(
 
             val dateString = item.first     // "2026-02-10"
             val info = item.second          // ArchiveUserAnswerInfo 객체
-            val itemId = info.id            // 식별자
 
             Box(
                 modifier = Modifier
@@ -425,42 +487,43 @@ fun LatestGridView(
                     .background(Color.White)
                     .combinedClickable(
                         onClick = {
-                            if (isSelectionMode) onToggleSelect(itemId)
+                            // 4. 아이디 대신 인덱스(index)를 넘깁니다.
+                            if (isSelectionMode) onToggleSelect(index)
                             else onItemClick(index)
                         },
-                        onLongClick = { onLongClick(itemId) }
+                        onLongClick = {
+                            // 5. 롱클릭 시에도 인덱스(index)를 넘깁니다.
+                            onLongClick(index)
+                        }
                     )
             ) {
-                // --- [핵심] 이미지 위아래 배치 ---
+                // 이미지 배치 (기존 로직 유지)
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // 1. 내 이미지 (위)₩
                     if (!info.myImageUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = info.myImageUrl,
                             contentDescription = null,
                             modifier = Modifier
-                                .weight(1f)         // [핵심] 5:5 비율을 위해 동일한 가중치 부여
-                                .fillMaxWidth()     // 가로 꽉 채우기
-                                .fillMaxHeight(),   // 할당된 weight 안에서 세로 꽉 채우기
-                            contentScale = ContentScale.Crop // [핵심] 비율이 달라도 잘라서 꽉 채움
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .fillMaxHeight(),
+                            contentScale = ContentScale.Crop
                         )
                     }
-
-                    // 2. 파트너 이미지 (아래)
                     if (!info.partnerImageUrl.isNullOrBlank()) {
                         AsyncImage(
                             model = info.partnerImageUrl,
                             contentDescription = null,
                             modifier = Modifier
-                                .weight(1f)         // [핵심] 위 이미지와 동일한 1f 가중치
+                                .weight(1f)
                                 .fillMaxWidth()
                                 .fillMaxHeight(),
-                            contentScale = ContentScale.Crop // [핵심] 동일하게 크롭 적용
+                            contentScale = ContentScale.Crop
                         )
                     }
                 }
 
-                // 날짜 배지 (예: 2월 10일)
+                // 날짜 배지 (기존 로직 유지)
                 val formattedDate = remember(dateString) {
                     try {
                         val date = LocalDate.parse(dateString)
@@ -482,13 +545,15 @@ fun LatestGridView(
 
                 // 선택 모드 오버레이 및 체크박스
                 if (isSelectionMode) {
-                    val isSelected = selectedIds.contains(itemId)
+                    // 6. 체크 여부를 '인덱스' 포함 여부로 판단합니다.
+                    val isSelected = selectedIndices.contains(index)
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(if (isSelected) Color.Black.copy(0.3f) else Color.Transparent)
                     )
-                    // 체크박스 UI (우측 상단)
+
                     Box(
                         modifier = Modifier
                             .padding(6.dp)
@@ -519,7 +584,6 @@ fun LatestGridView(
         }
     }
 }
-
 
 @RequiresApi(Build.VERSION_CODES.O)
 @Composable
@@ -780,7 +844,7 @@ fun ViewModeToggle(
             modifier = Modifier.weight(1f)
         )
         ToggleOption(
-            text = "질문",
+            text = "오늘의 질문",
             selected = currentMode == ViewMode.QUESTION,
             onClick = { onModeChanged(ViewMode.QUESTION) },
             modifier = Modifier.weight(1f)
@@ -951,8 +1015,7 @@ fun ArchiveEmptyView() {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(vertical = 80.dp)
-            .background(Color(0xFFF8F8F8)),
+            .padding(vertical = 80.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -1010,6 +1073,7 @@ fun DetailListWrapper(
 
     val currentItem = items.getOrNull(pagerState.currentPage)
 
+    val isImageNotExist = currentItem?.myInfo?.answerImageUrl == null && currentItem?.partnerInfo?.answerImageUrl == null
     Scaffold(
         containerColor = Color.White,
         topBar = {
@@ -1048,102 +1112,108 @@ fun DetailListWrapper(
         },
 
         bottomBar = {
-            QuestionDetailBottomBar(
-                onShare = {
-                    scope.launch {
-                        // 비트맵 캡처 및 변환
-                        val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
-                        shareBitmap(context, bitmap)
+            if (!isImageNotExist) {
+
+                QuestionDetailBottomBar(
+                    onShare = {
+                        scope.launch {
+                            // 비트맵 캡처 및 변환
+                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                            shareBitmap(context, bitmap)
+                        }
+                    },
+                    onInstagram = {
+                        scope.launch {
+                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                            shareToInstagram(context, bitmap)
+                        }
+                    },
+                    onDownload = {
+                        scope.launch {
+                            val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
+                            saveBitmapToGallery(context, bitmap)
+                        }
                     }
-                },
-                onInstagram = {
-                    scope.launch {
-                        val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
-                        shareToInstagram(context, bitmap)
-                    }
-                },
-                onDownload = {
-                    scope.launch {
-                        val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
-                        saveBitmapToGallery(context, bitmap)
-                    }
-                }
-            )
-        }
+                )
+
+            }}
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = currentItem?.questionContent ?: "",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.Black
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-
-            HorizontalPager(
-                state = pagerState,
+        if (isImageNotExist) {
+            ArchiveEmptyView()
+        } else {
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 30.dp),
-                pageSpacing = 16.dp
-            ) { page ->
-                val itemData = items[page]
+                    .fillMaxSize()
+                    .padding(paddingValues),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = currentItem?.questionContent ?: "",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Black
+                )
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // ★ 핵심: 현재 보고 있는 페이지만 GraphicsLayer에 기록하도록 설정
-                Box(
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .then(
-                            // 현재 페이지인 경우에만 drawWithContent로 캡처 레이어에 기록
-                            if (pagerState.currentPage == page) {
-                                Modifier.drawWithContent {
-                                    // 1. GraphicsLayer에 그리기 명령 기록
-                                    graphicsLayer.record {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                    // 2. 실제 화면에 그리기
-                                    drawContent()
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                ) {
-                    DetailCardItem(data = itemData)
-                }
-            }
-            // 4. 페이지 인디케이터 (점, 점, 점)
-            Spacer(modifier = Modifier.height(16.dp))
-            if (items.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .height(20.dp)
+                        .weight(1f)
                         .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    repeat(items.size) { iteration ->
-                        val color =
-                            if (pagerState.currentPage == iteration) Color.Black else Color.LightGray
-                        Box(
-                            modifier = Modifier
-                                .padding(4.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .size(8.dp)
-                        )
+                    contentPadding = PaddingValues(horizontal = 30.dp),
+                    pageSpacing = 16.dp
+                ) { page ->
+                    val itemData = items[page]
+
+                    // ★ 핵심: 현재 보고 있는 페이지만 GraphicsLayer에 기록하도록 설정
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                // 현재 페이지인 경우에만 drawWithContent로 캡처 레이어에 기록
+                                if (pagerState.currentPage == page) {
+                                    Modifier.drawWithContent {
+                                        // 1. GraphicsLayer에 그리기 명령 기록
+                                        graphicsLayer.record {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                        // 2. 실제 화면에 그리기
+                                        drawContent()
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        DetailCardItem(data = itemData)
                     }
                 }
+                // 4. 페이지 인디케이터 (점, 점, 점)
                 Spacer(modifier = Modifier.height(16.dp))
+                if (items.size > 1) {
+                    Row(
+                        modifier = Modifier
+                            .height(20.dp)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        repeat(items.size) { iteration ->
+                            val color =
+                                if (pagerState.currentPage == iteration) Color.Black else Color.LightGray
+                            Box(
+                                modifier = Modifier
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .size(8.dp)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
             }
         }
-
     }
 }
 
@@ -1337,6 +1407,68 @@ fun DayOfWeekHeader() {
                 fontSize = 12.sp,
                 color = Color.Gray
             )
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArchiveActionBottomSheet(
+    showSheet: Boolean,
+    onDismiss: () -> Unit,
+    onBulkDeleteClick: () -> Unit,
+    onSingleDeleteClick: () -> Unit
+) {
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            containerColor = Color.White,
+            dragHandle = { BottomSheetDefaults.DragHandle(color = Color(0xFFE0E0E0)) }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp, top = 8.dp)
+            ) {
+                // 전체 삭제 버튼
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onBulkDeleteClick()
+                            onDismiss() // 클릭 후 닫기
+                        }
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "전체 삭제",
+                        color = Color.Red,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                // 사진 선택 버튼
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            onSingleDeleteClick()
+                            onDismiss()
+                        }
+                        .padding(vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "사진 선택",
+                        color = Color.Black,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
         }
     }
 }

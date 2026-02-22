@@ -2,8 +2,11 @@ package org.withus.app.remote
 
 import okhttp3.RequestBody
 import org.withus.app.model.ArchiveDetailResponse
+import org.withus.app.model.ArchiveItemRequest
 import org.withus.app.model.ArchiveListResponse
 import org.withus.app.model.ArchiveResponse
+import org.withus.app.model.BulkDeleteRequest
+import org.withus.app.model.BulkDeleteResponse
 import org.withus.app.model.CalendarResponse
 import org.withus.app.model.CommonResponse
 import org.withus.app.model.CoupleKeywordsData
@@ -37,6 +40,7 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -131,7 +135,7 @@ interface ApiService {
         @Path("userId") userId: Long
     ): Response<CommonResponse<Unit>>
 
-    @GET("/api/me/couple/question/today ")
+    @GET("/api/me/couple/question/today")
     suspend fun getTodayQuestion(): Response<CommonResponse<CoupleQuestionData>>
 
     // 2. 오늘의 질문 사진 업로드
@@ -220,5 +224,18 @@ interface ApiService {
     suspend fun refresh(
         @Body refreshRequest: RefreshRequest
     ): Response<CommonResponse<RefreshResponse>>
+
+
+    // 개별 삭제
+    @HTTP(method = "DELETE", path = "/api/me/couple/archives", hasBody = true)
+    suspend fun deleteArchive(
+        @Body request: ArchiveItemRequest
+    ): Response<CommonResponse<Unit>>
+
+    // 전체 삭제 (다중 삭제)
+    @HTTP(method = "DELETE", path = "/api/me/couple/archives/bulk", hasBody = true)
+    suspend fun deleteBulkArchives(
+        @Body request: BulkDeleteRequest
+    ): Response<CommonResponse<BulkDeleteResponse>>
 
 }

@@ -13,18 +13,22 @@ import androidx.core.app.NotificationCompat
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.widthus.app.MainActivity
+import com.widthus.app.local.NotificationDao
+import com.widthus.app.local.NotificationEntity
 import com.widthus.app.widget.MyWithUsWidget
 import com.withus.app.R
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.withus.app.debug
 import org.withus.app.token.TokenManager
 import javax.inject.Inject
 
 @AndroidEntryPoint // Hilt를 사용한다면 필요합니다.
 class MyFirebaseMessagingService : FirebaseMessagingService() {
 
+    @Inject lateinit var notificationDao: NotificationDao
     @Inject
     lateinit var tokenManager: TokenManager // 필요 시 토큰 저장을 위해 주입
 
@@ -41,15 +45,26 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(remoteMessage: RemoteMessage) {
         super.onMessageReceived(remoteMessage)
 
-        // 1. 일반 알림 띄우기
-        remoteMessage.notification?.let {
-            showNotification(it.title ?: "WithUs", it.body ?: "")
+        debug( "Message received from: ${remoteMessage.from}")
+
+        // 데이터 추출 (Notification 영역보다 Data 영역을 우선적으로 사용 권장)
+        val title = remoteMessage.data["title"] ?: remoteMessage.notification?.title ?: "WithUs"
+        val body = remoteMessage.data["body"] ?: remoteMessage.notification?.body ?: ""
+        val type = remoteMessage.data["type"] ?: "NORMAL"
+        val imageUrl = remoteMessage.data["imageUrl"]
+
+        // DB 저장 로직
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val entity = NotificationEntity(title = title, body = body, type = type)
+                notificationDao.insert(entity)
+                debug( "DB 저장 성공: $title")
+            } catch (e: Exception) {
+                debug( "DB 저장 실패: ${e.message}")
+            }
         }
 
-        // 2. 위젯 갱신 로직 추가
-        // 만약 FCM 데이터에 사진 URL이 포함되어 있다면 가져옵니다.
-        val imageUrl = remoteMessage.data["imageUrl"]
-        val title = remoteMessage.data["title"]
+//        showNotification(title, body)
         updateWidget(imageUrl, title)
     }
 

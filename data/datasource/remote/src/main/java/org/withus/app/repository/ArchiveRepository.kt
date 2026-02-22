@@ -59,28 +59,4 @@ class ArchiveRepository @Inject constructor(
             throw Exception("추억 로드 실패")
         }
     }
-
-//    suspend fun getMemories(monthKey: String): Result<MemoryResponse> = runCatching {
-//        // 1. 제공해주신 데이터 구조(MemoryResponse)에 직접 데이터 매핑
-//        val mockResponse = MemoryResponse(
-//            monthKey = 202604,
-//            weekMemorySummaries = listOf(
-//                WeekMemorySummary(
-//                    memoryType = "WEEK_MEMORY",
-//                    title = "4월 2주 (03.29~04.04)",
-//                    customMemoryId = 11L,
-//                    weekEndDate = "2026-02-07",
-//                    status = MemoryStatus.NEED_CREATE, // Enum 사용
-//                    // 요청하신 TestTest.testImageUrl 적용
-//                    needCreateImageUrls = listOf(TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl,TestTest.testImageUrl),
-//                    createdImageUrl = "https://s3.withus.com/memories/couple123_4w1.jpg",
-//                    createdAt = "2026-02-07T05:54:54.252Z"
-//                )
-//            )
-//        )
-//
-//        // 2. Result.success로 MemoryResponse 반환
-//        mockResponse
-//    }
-
 }

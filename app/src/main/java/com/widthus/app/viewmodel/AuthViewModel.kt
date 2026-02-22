@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.widthus.app.model.ProfileLoadResult
 import com.widthus.app.model.UserInfo
+import com.widthus.app.utils.LoadingManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -58,25 +59,19 @@ class AuthViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
-
     private val _profileUpdated = MutableSharedFlow<Unit>()
     val profileUpdated: SharedFlow<Unit> = _profileUpdated.asSharedFlow()
-
-    private val _loading = MutableStateFlow(false)
-    val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
     private val _error = MutableSharedFlow<String>()
     val error: SharedFlow<String> = _error.asSharedFlow()
 
     var jwtToken = String()
 
-    var currentUserInfo by mutableStateOf(UserInfo(nickname = TextFieldValue("Me")))
+    var currentUserInfo by mutableStateOf(UserInfo(nickname = TextFieldValue("")))
         private set
 
-    var partnerUserInfo by mutableStateOf(UserInfo(nickname = TextFieldValue("Partner")))
+    var partnerUserInfo by mutableStateOf(UserInfo(nickname = TextFieldValue("")))
         private set
-
-    var partnerBirthdayValue by mutableStateOf(TextFieldValue("1998.05.12"))
 
     fun updateNickname(input: TextFieldValue) {
         currentUserInfo = currentUserInfo.copy(nickname = input)
@@ -93,12 +88,12 @@ class AuthViewModel @Inject constructor(
         isDisconnectSuccess = false
     }
 
+    fun resetLogoutState() {
+        _logoutState.value = UiState.Idle
+    }
+
     private val _logoutState = mutableStateOf<UiState<Unit>>(UiState.Idle)
     val logoutState: ComposeState<UiState<Unit>> = _logoutState
-
-    // 2단계: 생일
-    var birthdayValue by mutableStateOf(TextFieldValue("")) // String 대신 TextFieldValue 사용
-        private set
 
     var joinDate = ""
 
@@ -129,11 +124,11 @@ class AuthViewModel @Inject constructor(
     }
 
 
-    suspend fun uploadUserProfile(imageKey: String): ProfileLoadResult {
+    suspend fun uploadUserProfile(imageKey: String?): ProfileLoadResult {
         return try {
-            val rawBirthday = birthdayValue.text
+            val rawBirthday = currentUserInfo.birthday.text
             val formattedBirthday = if (rawBirthday.length == 8) {
-                "${rawBirthday.substring(0, 4)}-${rawBirthday.substring(4, 6)}-${rawBirthday.substring(6, 8)}"
+                "${rawBirthday.take(4)}-${rawBirthday.substring(4, 6)}-${rawBirthday.substring(6, 8)}"
             } else {
                 rawBirthday
             }
@@ -149,17 +144,16 @@ class AuthViewModel @Inject constructor(
             val response = apiService.uploadUserProfile(request)
 
             if (response.isSuccessful && response.body()?.success == true) {
+
                 val updatedData = response.body()?.data
+                debug("updatedData : $updatedData")
                 if (updatedData != null) {
                     // 수정된 정보를 다시 상태값에 동기화
                     currentUserInfo = currentUserInfo.copy(
                         nickname = TextFieldValue(updatedData.nickname),
                         serverProfileUrl = updatedData.profileImageUrl,
                         selectedLocalUri = null,
-                        birthday = updatedData.birthday,
                     )
-                    updateProfileUrl(null)
-
                     ProfileLoadResult.Success
                 } else {
                     ProfileLoadResult.Error("응답 데이터가 비어있습니다.")
@@ -169,7 +163,9 @@ class AuthViewModel @Inject constructor(
                 ProfileLoadResult.Error(errorMsg)
             }
         } catch (e: Exception) {
-            ProfileLoadResult.Error("네트워크 오류가 발생했습니다.")
+            ProfileLoadResult.Error("e : $e")
+        }.also {
+            debug("return result : ${it}")
         }
     }
 
@@ -205,6 +201,7 @@ class AuthViewModel @Inject constructor(
         } catch (e: Exception) {
             Log.e("LOGIN", "네트워크 오류 발생", e)
             false
+        } finally {
         }
     }
 
@@ -243,13 +240,7 @@ class AuthViewModel @Inject constructor(
 
                     if (profileData != null) {
                         // --- 1. UI 상태 변수 업데이트 ---
-                        currentUserInfo = currentUserInfo.copy(nickname = TextFieldValue(profileData.nickname))
-
-                        val pureBirthdayDigits = profileData.birthday.replace("-", "")
-                        birthdayValue = TextFieldValue(
-                            text = pureBirthdayDigits,
-                            selection = TextRange(pureBirthdayDigits.length)
-                        )
+                        currentUserInfo = currentUserInfo.copy(nickname = TextFieldValue(profileData.nickname), birthday = TextFieldValue(profileData.birthday))
 
                         joinDate = profileData.joinDate
 
@@ -284,7 +275,6 @@ class AuthViewModel @Inject constructor(
 
     fun changeProfile() {
         viewModelScope.launch {
-            _loading.value = true
             try {
                 // 1) 이미지 업로드(있다면)
                 val imageKey: String? = when {
@@ -301,7 +291,7 @@ class AuthViewModel @Inject constructor(
                 val isImageUpdated = imageKey != null
 
                 // 2) 프로필 요청 생성
-                val formattedBirthday = formatBirthday(birthdayValue.text)
+                val formattedBirthday = formatBirthday(currentUserInfo.birthday.text)
                 val request = ProfileUpdateRequest(
                     nickname = currentUserInfo.nickname.text,
                     birthday = formattedBirthday,
@@ -314,9 +304,9 @@ class AuthViewModel @Inject constructor(
                 // 3) 서버에 업데이트
                 profileRepository.updateUserProfile(request).fold(
                     onSuccess = {
-                        // 성공 처리: UI에 알림(예: 닫기, 토스트, 리프레시)
+                        debug("response profile : $it")
                         _profileUpdated.emit(Unit)
-                        updateProfileUrl(null)
+                        currentUserInfo = currentUserInfo.copy(selectedLocalUri = null, serverProfileUrl = it.profileImageUrl)
                     },
                     onFailure = { throwable ->
                         debug("updateUserProfile : $throwable")
@@ -332,43 +322,42 @@ class AuthViewModel @Inject constructor(
                 }
                 _error.emit(message)
             } finally {
-                _loading.value = false
             }
         }
     }
 
     suspend fun uploadProfileAndSave(): ProfileLoadResult {
+        LoadingManager.show()
+
         return try {
-            val currentUri = currentUserInfo.selectedLocalUri ?: return ProfileLoadResult.Error("이미지가 선택되지 않았습니다.")
-            val contentType = context.contentResolver.getType(currentUri) ?: "image/jpeg"
+            currentUserInfo.selectedLocalUri?.let {
+                // 단계 1: Pre-signed URL 발급 받기
+                val urlResponse = apiService.getPresignedUrl(PresignedUrlRequest("PROFILE"))
+                if (!urlResponse.isSuccessful || urlResponse.body()?.success != true) {
+                    return ProfileLoadResult.Error("업로드 URL 발급에 실패했습니다.")
+                }
 
-            // 단계 1: Pre-signed URL 발급 받기
-            val urlResponse = apiService.getPresignedUrl(PresignedUrlRequest("PROFILE"))
-            if (!urlResponse.isSuccessful || urlResponse.body()?.success != true) {
-                return ProfileLoadResult.Error("업로드 URL 발급에 실패했습니다.")
-            }
+                val presignedData = urlResponse.body()!!.data!!
+                val uploadUrl = presignedData.uploadUrl
+                val imageKey = presignedData.imageKey
 
-            val presignedData = urlResponse.body()!!.data!!
-            val uploadUrl = presignedData.uploadUrl
-            val imageKey = presignedData.imageKey
+                // 단계 2: S3에 이미지 업로드 (PUT)
+                // 로컬 Uri로부터 InputStream을 열어 RequestBody 생성
+                val inputStream = context.contentResolver.openInputStream(it)
+                val byteArray = inputStream?.readBytes() ?: return ProfileLoadResult.Error("이미지를 읽을 수 없습니다.")
+                val requestBody = byteArray.toRequestBody("image/jpeg".toMediaTypeOrNull())
 
-            // 단계 2: S3에 이미지 업로드 (PUT)
-            // 로컬 Uri로부터 InputStream을 열어 RequestBody 생성
-            val inputStream = context.contentResolver.openInputStream(currentUri)
-            val byteArray = inputStream?.readBytes() ?: return ProfileLoadResult.Error("이미지를 읽을 수 없습니다.")
-            val requestBody = byteArray.toRequestBody("image/jpeg".toMediaTypeOrNull())
-
-            val s3Response = apiService.uploadImageToS3(uploadUrl, requestBody)
-            if (!s3Response.isSuccessful) {
-                return ProfileLoadResult.Error("S3 이미지 업로드에 실패했습니다.")
-            }
-
-            // 단계 3: 성공한 imageKey를 담아 프로필 수정 API 호출
-            uploadUserProfile(imageKey)
-
+                val s3Response = apiService.uploadImageToS3(uploadUrl, requestBody)
+                if (!s3Response.isSuccessful) {
+                    return ProfileLoadResult.Error("S3 이미지 업로드에 실패했습니다.")
+                }
+                uploadUserProfile(imageKey)
+            } ?: uploadUserProfile(null)
         } catch (e: Exception) {
             Log.e("UPLOAD", "전체 프로세스 오류", e)
             ProfileLoadResult.Error("처리 중 오류가 발생했습니다.")
+        } finally {
+            LoadingManager.hide()
         }
     }
 
@@ -386,10 +375,10 @@ class AuthViewModel @Inject constructor(
             }
         }
 
-        birthdayValue = TextFieldValue(
+        currentUserInfo = currentUserInfo.copy(birthday = TextFieldValue(
             text = formatted,
             selection = TextRange(formatted.length)
-        )
+        ))
     }
 
     // helper: "YYYYMMDD" 또는 "YYYY-MM-DD" -> "YYYY-MM-DD"
@@ -432,9 +421,9 @@ class AuthViewModel @Inject constructor(
                             serverProfileUrl = profileData.meProfile.profileImageUrl)
 
                         partnerUserInfo = partnerUserInfo.copy(
+                            birthday = TextFieldValue(profileData.partnerProfile.birthday),
                             nickname = TextFieldValue(profileData.partnerProfile.nickname),
                             serverProfileUrl = profileData.partnerProfile.profileImageUrl)
-
                         Log.d("AuthViewModel", "프로필 갱신 완료: ${currentUserInfo.nickname}")
                     }
                 } else {

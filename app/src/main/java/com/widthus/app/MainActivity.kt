@@ -1,6 +1,9 @@
 package com.widthus.app
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -54,7 +57,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        checkAllPermissions()
+//        checkAllPermissions()
         if (savedInstanceState == null) {
             navigateComposeFragment()
         }
@@ -130,4 +133,11 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+
+fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 

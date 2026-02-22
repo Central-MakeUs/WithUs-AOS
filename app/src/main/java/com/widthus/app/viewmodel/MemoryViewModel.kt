@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.withus.app.debug
 import org.withus.app.model.CreateMemoryRequest
 import org.withus.app.model.MemoryResponse
 import org.withus.app.remote.ApiService
@@ -55,7 +56,10 @@ class MemoryViewModel @Inject constructor(
         currentMonth = date
         viewModelScope.launch {
             repository.getMemories(getMonthKey(date))
-                .onSuccess { memoryData = it }
+                .onSuccess {
+                    memoryData = it
+                    debug("memoryData : $memoryData")
+                }
         }
     }
 
@@ -83,6 +87,7 @@ class MemoryViewModel @Inject constructor(
 
                     if (result.isSuccessful && result.body()?.success == true) {
                         _uploadState.value = UploadState.Success
+                        fetchMemories()
                     } else {
                         val errorMsg = result.body()?.error?.message ?: "추억 생성에 실패했습니다."
                         _uploadState.value = UploadState.Error(errorMsg)

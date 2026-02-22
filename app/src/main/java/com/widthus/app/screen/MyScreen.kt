@@ -39,9 +39,9 @@ import androidx.navigation.compose.rememberNavController
 import com.widthus.app.viewmodel.AuthViewModel
 import com.widthus.app.viewmodel.MainViewModel
 import androidx.core.net.toUri
-import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
-import com.widthus.app.model.LocalPartnerNickname
+import com.widthus.app.model.LocalPartnerInfo
+import com.widthus.app.model.LocalUserInfo
 import com.widthus.app.viewmodel.UiState
 import org.withus.app.debug
 
@@ -66,7 +66,8 @@ fun MyScreenEntry(
     onNavigateToEditKeyword: () -> Unit,
     onLogoutSuccess: () -> Unit,
     onWithdraw: () -> Unit,
-    mediaManager: ImageMediaManager
+    mediaManager: ImageMediaManager,
+    isConnect: Boolean,
 ) {
     val navController = rememberNavController()
 
@@ -75,7 +76,10 @@ fun MyScreenEntry(
         composable(MyRoute.Main.route) {
             MyMainScreen(
                 nickName = authViewModel.currentUserInfo.nickname.text,
-                onNavigateToAccount = { navController.navigate(MyRoute.Account.route) },
+                onNavigateToAccount = {
+                    debug("onNavigateToAccount !")
+                    navController.navigate(MyRoute.Account.route)
+                                      },
                 onNavigateToConnectInfo = { navController.navigate(MyRoute.PartnerInfo.route) },
                 mediaManager = mediaManager,
                 onEditProfile = {
@@ -103,7 +107,9 @@ fun MyScreenEntry(
                     onNext = { viewModel.updateDeleteStep(2) },
                     onMoveDisconnect = {
                         navController.navigate(MyRoute.Disconnect.route)
-                    })
+                    },
+                    isConnect = isConnect
+                )
             } else {
                 DeleteAccountReasonScreen(
                     viewModel = viewModel, onBack = { viewModel.updateDeleteStep(1) }, // 이전 단계로
@@ -141,7 +147,7 @@ fun MyScreenEntry(
 
 // 2. 커플 연결 정보 (파트너 정보)
         composable(MyRoute.PartnerInfo.route) {
-            if (viewModel.isConnect) {
+            if (isConnect) {
                 ProfileEditScreen(
                     viewModel = authViewModel,
                     mode = EditMode.PARTNER,
@@ -155,10 +161,10 @@ fun MyScreenEntry(
                     nickname = authViewModel.currentUserInfo.nickname.text,
                     onInviteClick = { navController.navigate(Screen.Invite.route) },
                     onEnterCodeClick = { navController.navigate(Screen.EnterCode.route) },
-                    onCloseClick = { navController.navigate(Screen.ConnectionPending.route) },
+                    onCloseClick = { navController.navigate(Screen.Home.route) },
                     topBar = {
                         CenterAlignedTopAppBar(
-                            title = { Text("커플 연결 정보", fontWeight = FontWeight.Bold) },
+                            title = { Text("커플 연결 정보", fontWeight = FontWeight.SemiBold) },
                             navigationIcon = {
                                 BackButton({
                                     navController.popBackStack()
@@ -218,15 +224,12 @@ fun MyMainScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AsyncImage(
-                    model = LocalPartnerNickname.current.serverProfileUrl,
-                    contentDescription = "Profile Image",
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(CircleShape)
-                        .background(Color.LightGray),
-                    contentScale = ContentScale.Crop // 원형에 꽉 차게 맞춤
-                )
+                ProfileImagePicker(
+                    uri = LocalUserInfo.current.serverProfileUrl?.toUri(),
+                    size = 60,
+                    onImageClick = {
+
+                    })
 
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -294,6 +297,7 @@ fun AccountManagementScreen(
     LaunchedEffect(logoutState) {
         when (logoutState) {
             is UiState.Success -> {
+                viewModel.resetLogoutState()
                 onLogoutSuccess() // 콜백 실행 (예: 로그인 화면으로 이동)
             }
 
@@ -315,7 +319,7 @@ fun AccountManagementScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("계정 관리", fontWeight = FontWeight.Bold) },
+                title = { Text("계정 관리", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
             )
@@ -336,7 +340,11 @@ fun AccountManagementScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeleteAccountWarningScreen(
-    viewModel: MainViewModel, onBack: () -> Unit, onNext: () -> Unit, onMoveDisconnect: () -> Unit
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    onNext: () -> Unit,
+    onMoveDisconnect: () -> Unit,
+    isConnect: Boolean
 ) {
     var isChecked by remember { mutableStateOf(false) }
     var showConfirmDialog by remember { mutableStateOf(false) }
@@ -355,7 +363,7 @@ fun DeleteAccountWarningScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("회원 탈퇴", fontWeight = FontWeight.Bold) },
+                title = { Text("회원 탈퇴", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
             )
@@ -437,7 +445,7 @@ fun DeleteAccountWarningScreen(
                 }
                 Button(
                     onClick = {
-                        if (viewModel.isConnect) {
+                        if (isConnect) {
                             showConfirmDialog = true
                         } else {
                             onNext()
@@ -481,7 +489,7 @@ fun DeleteAccountReasonScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("회원 탈퇴", fontWeight = FontWeight.Bold) },
+                title = { Text("회원 탈퇴", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
             )
@@ -564,7 +572,7 @@ fun DisconnectScreen(onBack: () -> Unit, onConfirmDisconnect: () -> Unit) {
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("연결 해제", fontWeight = FontWeight.Bold) },
+                title = { Text("연결 해제", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { BackButton(onBack) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
             )
@@ -577,7 +585,7 @@ fun DisconnectScreen(onBack: () -> Unit, onConfirmDisconnect: () -> Unit) {
                 .padding(16.dp)
         ) {
             Text(
-                "${LocalPartnerNickname.current.nickname.text}님과 연결을 해제할까요?",
+                "${LocalPartnerInfo.current.nickname.text}님과 연결을 해제할까요?",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -585,7 +593,7 @@ fun DisconnectScreen(onBack: () -> Unit, onConfirmDisconnect: () -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
 
             AsyncImage(
-                model = LocalPartnerNickname.current.serverProfileUrl,
+                model = LocalPartnerInfo.current.serverProfileUrl,
                 contentDescription = "Profile Image",
                 modifier = Modifier
                     .size(200.dp) // 크기 설정
@@ -818,9 +826,7 @@ fun ProfileEditScreen(
 ) {
     var showSheet by remember { mutableStateOf(false) }
 
-    val loading by viewModel.loading.collectAsState()
     val context = LocalContext.current
-
     // 에러 토스트
     LaunchedEffect(Unit) {
         viewModel.error.collect { msg ->
@@ -836,24 +842,15 @@ fun ProfileEditScreen(
         }
     }
 
-    // 로딩 인디케이터
-    if (loading) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
-    }
-
     val title = if (mode == EditMode.ME) "프로필 편집" else "커플 연결 정보"
-    val nicknameValue =
+
+    val selectedUserInfo =
         if (mode == EditMode.ME) viewModel.currentUserInfo else viewModel.partnerUserInfo
-    val birthdayValue =
-        if (mode == EditMode.ME) viewModel.birthdayValue else viewModel.partnerBirthdayValue
 
-    val currentUserInfo = if (mode == EditMode.ME) viewModel.currentUserInfo else viewModel.partnerUserInfo
+    debug("selectedUserInfo : $selectedUserInfo")
+    val profileUri = selectedUserInfo.selectedLocalUri ?: selectedUserInfo.serverProfileUrl?.toUri()
 
-    val profileUri = currentUserInfo.selectedLocalUri ?: currentUserInfo.serverProfileUrl?.toUri()
-
-    debug("profileUri: $profileUri, serverProfileUrl: ${currentUserInfo.serverProfileUrl}, selectedLocalUri: ${currentUserInfo.selectedLocalUri}")
+    debug("profileUri: $profileUri, serverProfileUrl: ${selectedUserInfo.serverProfileUrl}, selectedLocalUri: ${selectedUserInfo.selectedLocalUri}")
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -894,7 +891,7 @@ fun ProfileEditScreen(
                 Text("닉네임", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = nicknameValue.nickname,
+                    value = selectedUserInfo.nickname,
                     onValueChange = {
                         if (mode == EditMode.ME) viewModel.updateNickname(it)
                     },
@@ -913,9 +910,11 @@ fun ProfileEditScreen(
                 Text("생년월일", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
-                    value = birthdayValue,
-                    onValueChange = {
-                        if (mode == EditMode.ME) viewModel.updateBirthday(it)
+                    value = selectedUserInfo.birthday,
+                    onValueChange = {newValue ->
+                        if (mode == EditMode.ME) {
+                            viewModel.updateBirthday(newValue)
+                        }
                     },
                     placeholder = { Text("생년월일을 입력해 주세요", color = Color.LightGray) },
                     modifier = Modifier.fillMaxWidth(),

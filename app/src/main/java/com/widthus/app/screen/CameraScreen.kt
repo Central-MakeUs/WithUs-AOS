@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.TorchState
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.*
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +106,8 @@ fun PhotoEditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var parentWidth by remember { mutableFloatStateOf(0f) }
+    var parentHeight by remember { mutableFloatStateOf(0f) }
     // [수정 1] Picture 제거하고 GraphicsLayer 생성
     val graphicsLayer = rememberGraphicsLayer()
 
@@ -112,9 +117,61 @@ fun PhotoEditorScreen(
     var isSaving by remember { mutableStateOf(false) }
     var stickerToDelete by remember { mutableStateOf<StickerData?>(null) }
 
+    val addNewSticker = { text: String, icon: ImageVector?, type: StickerType ->
+        // 1. 가로 중앙 계산
+        val initialX = if (parentWidth > 0f) {
+            (parentWidth / 2f) - 150f // 150f는 스티커 너비에 따른 보정값
+        } else {
+            300f // 부모 크기 측정 전 기본값
+        }
+
+        // 2. 세로 70% 지점
+        val initialY = if (parentHeight > 0f) parentHeight * 0.7f else 500f
+
+        stickers.add(
+            StickerData(
+                text = text,
+                icon = icon,
+                type = type,
+                offsetX = initialX,
+                offsetY = initialY
+            )
+        )
+    }
+
+    val locationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            // 권한 허용 시 위치 가져오기 실행
+            fetchLocation(context) { location ->
+                println("내 위치: $location")
+            }
+        } else {
+            // 거부 시 안내
+            Toast.makeText(context, "위치 정보가 없으면 장소 스티커를 붙일 수 없어요.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val handleLocationClick = {
+        val isGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (isGranted) {
+            fetchLocation(context) { address ->
+                addNewSticker(address, null, StickerType.LOCATION)
+            }
+        } else {
+            // 런처 실행 (이제 unresolved reference 에러가 사라집니다)
+            locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
     val onTextComplete = { text: String ->
         if (text.isNotEmpty()) {
-            stickers.add(StickerData(text = text, type = StickerType.TEXT))
+            addNewSticker(text, null, StickerType.TEXT)
         }
         showTextInput = false
     }
@@ -187,6 +244,9 @@ fun PhotoEditorScreen(
                     }
                     .clip(RoundedCornerShape(32.dp))
                     .background(Color.DarkGray)
+                    .onGloballyPositioned {
+                        parentWidth = it.size.width.toFloat()
+                        parentHeight = it.size.height.toFloat() }
             ) {
                 AsyncImage(
                     model = imageUri,
@@ -196,21 +256,24 @@ fun PhotoEditorScreen(
                 )
 
                 // 스티커 컨테이너
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 150.dp),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     stickers.forEachIndexed { index, sticker ->
                         key(sticker.id) {
                             DraggableSticker(
                                 data = sticker,
                                 onDrag = { dragAmount ->
                                     val currentSticker = stickers[index]
+                                    val newY = if (parentHeight > 0f) {
+                                        val minY = parentHeight * 0.15f
+                                        val maxY = parentHeight * 0.85f - 100f // 100f는 스티커 높이 여유분
+                                        (currentSticker.offsetY + dragAmount.y).coerceIn(minY, maxY)
+                                    } else {
+                                        currentSticker.offsetY + dragAmount.y
+                                    }
+
                                     stickers[index] = currentSticker.copy(
                                         offsetX = currentSticker.offsetX + dragAmount.x,
-                                        offsetY = currentSticker.offsetY + dragAmount.y
+                                        offsetY = newY
                                     )
                                 },
                                 onDeleteRequest = { stickerToDelete = sticker }
@@ -293,12 +356,10 @@ fun PhotoEditorScreen(
                     onClose = { isMenuVisible = false },
                     onTextClick = { showTextInput = true; isMenuVisible = false },
                     onLocationClick = {
-                        fetchLocation(context) { address ->
-                            stickers.add(StickerData(text = address, type = StickerType.LOCATION))
-                        }
+                        handleLocationClick()
                     },
                     onTagClick = { tag, icon ->
-                        stickers.add(StickerData(text = tag, icon = icon, type = StickerType.TAG))
+                        addNewSticker(tag, icon, StickerType.TAG)
                     }
                 )
             }
@@ -357,8 +418,8 @@ fun DraggableSticker(
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = if (data.type == StickerType.LOCATION) Color.Black.copy(alpha = 0.7f) else Color.White,
-            contentColor = if (data.type == StickerType.LOCATION) Color.White else Color.Black,
+            color = Color.Black.copy(alpha = 0.7f),
+            contentColor = Color.White,
             shadowElevation = 8.dp,
             modifier = Modifier
                 // [추가 기능] 롱클릭 감지를 위해 combinedClickable 추가
@@ -383,7 +444,7 @@ fun DraggableSticker(
                     Icon(data.icon, null, modifier = Modifier.size(18.dp), tint = Color(0xFFFF9800))
                     Spacer(modifier = Modifier.width(4.dp))
                 }
-                Text(text = data.text, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Text(text = data.text, fontWeight = FontWeight.Normal, fontSize = 14.sp)
             }
         }
     }
@@ -577,6 +638,14 @@ fun CameraCaptureScreen(onImageCaptured: (Uri) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val cameraController = remember { LifecycleCameraController(context) }
+    val torchState by cameraController.torchState.observeAsState()
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        // 사용자가 사진을 선택해서 uri가 돌아오면 편집 화면으로 넘김
+        uri?.let { onImageCaptured(it) }
+    }
 
     Column(
         modifier = Modifier
@@ -590,8 +659,26 @@ fun CameraCaptureScreen(onImageCaptured: (Uri) -> Unit, onClose: () -> Unit) {
                 .padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            IconButton(onClick = {}) { Icon(Icons.Default.Close, null, tint = Color.White) }
-            IconButton(onClick = {}) { Icon(Icons.Default.FlashOff, null, tint = Color.White) }
+            IconButton(onClick = {
+                onClose()
+            }) { Icon(Icons.Default.Close, null, tint = Color.White) }
+            IconButton(onClick = {
+                // 현재 상태가 ON이면 OFF로, 아니면 ON으로 토글
+                val isTorchOn = torchState == TorchState.ON
+                cameraController.enableTorch(!isTorchOn)
+            }) {
+                // 상태에 따라 아이콘 변경
+                Icon(
+                    imageVector = if (torchState == TorchState.ON) {
+                        Icons.Default.FlashOn
+                    } else {
+                        Icons.Default.FlashOff
+                    },
+                    contentDescription = "Flash Toggle",
+                    tint = if (torchState == TorchState.ON) Color.Yellow else Color.White
+                )
+            }
+
         }
 
         Box(
@@ -620,7 +707,9 @@ fun CameraCaptureScreen(onImageCaptured: (Uri) -> Unit, onClose: () -> Unit) {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = {}) {
+            IconButton(onClick = {
+                galleryLauncher.launch("image/*")
+            }) {
                 Icon(
                     Icons.Default.PhotoLibrary,
                     null,
@@ -739,20 +828,49 @@ fun PhotoFlowDialog(
     onFinish: (Uri) -> Unit,
     onCancel: () -> Unit
 ) {
-    // DialogProperties를 설정하여 시스템 기본 너비를 무시하고 전체 화면을 채웁니다.
-    Dialog(
-        onDismissRequest = onCancel,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false, // 전체 화면 사용을 위해 필수
-            dismissOnBackPress = true
+    val context = LocalContext.current
+
+    // 1. 현재 권한 상태 체크
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
-    ) {
-        // 내부에서 PhotoFlowScreen을 호출
-        Box(modifier = Modifier.fillMaxSize()) {
-            PhotoFlowScreen(
-                onFinish = onFinish,
-                onCancel = onCancel
+    }
+
+    // 2. 권한 요청 런처
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        hasCameraPermission = isGranted
+        if (!isGranted) {
+            // 사용자가 거부했을 경우 바로 캔슬 호출 (다이얼로그 닫힘)
+            Toast.makeText(context, "카메라 권한이 필요합니다.", Toast.LENGTH_SHORT).show()
+            onCancel()
+        }
+    }
+
+    // 3. 다이얼로그가 처음 뜰 때 권한이 없다면 요청
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission) {
+            launcher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    // 4. 권한이 있을 때만 Dialog를 보여줌
+    if (hasCameraPermission) {
+        Dialog(
+            onDismissRequest = onCancel,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = true
             )
+        ) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                PhotoFlowScreen(
+                    onFinish = onFinish,
+                    onCancel = onCancel
+                )
+            }
         }
     }
 }

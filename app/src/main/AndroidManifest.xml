@@ -39,7 +39,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="kakao94d0bc6cedd010ec852d5c8be7c9113a" />
+                <data android:scheme="kakao6b31fa2ec8c3f03f01844c279953f769" />
             </intent-filter>
         </activity>
 
@@ -75,7 +75,7 @@
 
                 <!-- 리다이렉트 URI: "kakao${NATIVE_APP_KEY}://oauth" -->
                 <data android:host="oauth"
-                    android:scheme="kakao94d0bc6cedd010ec852d5c8be7c9113a" />
+                    android:scheme="kakao6b31fa2ec8c3f03f01844c279953f769" />
             </intent-filter>
         </activity>
 

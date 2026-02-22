@@ -1,5 +1,7 @@
 package org.withus.app.model
 
+import com.google.gson.annotations.SerializedName
+
 data class ArchiveResponse(
     val archiveList: List<ArchiveDateGroup>,
     val hasNext: Boolean,
@@ -39,11 +41,19 @@ data class ArchiveQuestionItem(
 
 data class QuestionDetailResponse(
     val coupleQuestionId: Long,
+    val date: String,
     val questionNumber: Long,
     val questionContent: String,
-    val myInfo: UserArchiveInfo?, // 사진 삭제 시 null 가능성 대비
-    val partnerInfo: UserArchiveInfo?
-)
+    val myInfo: UserArchiveInfo?,
+    val partnerInfo: UserArchiveInfo?,
+
+    @SerializedName("archiveType")
+    private val rawArchiveType: String? = null
+) {
+    // 2. 외부에서 접근할 때는 null이 아님을 보장
+    val archiveType: String
+        get() = rawArchiveType ?: "QUESTION" // 서버값이 null이면 "QUESTION" 반환
+}
 
 // 상세 페이지용 아이템 모델 (명세서의 "selected" 반영)
 data class ArchiveDetailItem(
@@ -84,4 +94,21 @@ data class ArchiveUserAnswerInfo(
     val id: Long,
     val myImageUrl: String?,      // 로그상의 키값
     val partnerImageUrl: String?  // 로그상의 키값
+)
+
+// 단일 항목 및 Bulk 리스트 내부에서 사용할 아이템 모델
+data class ArchiveItemRequest(
+    val archiveType: String,
+    val id: Long,
+    val date: String
+)
+
+// 전체 삭제 요청 객체
+data class BulkDeleteRequest(
+    val items: List<ArchiveItemRequest>
+)
+
+// 전체 삭제 응답 객체
+data class BulkDeleteResponse(
+    val items: List<ArchiveItemRequest>
 )

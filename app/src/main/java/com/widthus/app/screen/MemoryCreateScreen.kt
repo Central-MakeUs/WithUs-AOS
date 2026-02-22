@@ -20,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,8 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
-import com.widthus.app.model.LocalPartnerNickname
-import com.widthus.app.model.LocalUserNickname
+import com.widthus.app.model.LocalPartnerInfo
+import com.widthus.app.model.LocalUserInfo
 import com.widthus.app.viewmodel.MemoryViewModel
 import com.widthus.app.viewmodel.UploadState
 import kotlinx.coroutines.Dispatchers
@@ -53,10 +52,6 @@ import kotlinx.coroutines.withContext
 import com.withus.app.R
 import kotlinx.coroutines.delay
 import org.withus.app.debug
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 
 data class GalleryImage(
     val id: Long,
@@ -274,8 +269,8 @@ fun ManualCreateScreen(
                             backgroundColor = frameColor,
                             contentColor = if (frameColor == Color.Black) Color.White else Color.Black,
                             title = titleText,
-                            myProfileUrl = LocalUserNickname.current.serverProfileUrl,
-                            partnerProfileUrl = LocalPartnerNickname.current.serverProfileUrl,
+                            myProfileUrl = LocalUserInfo.current.serverProfileUrl,
+                            partnerProfileUrl = LocalPartnerInfo.current.serverProfileUrl,
                             onSlotClick = {},
                             currentStep = currentStep
                         )
@@ -454,6 +449,7 @@ fun TwelveCutFrame(
                     color = contentColor,
                     fontSize = 20.sp, // 스크린샷처럼 크게
                     fontWeight = FontWeight.Bold,
+                    fontStyle = FontStyle.Italic,
                     fontFamily = FontFamily.Serif // 약간 감성적인 폰트
                 )
             }
@@ -473,12 +469,12 @@ fun TwelveCutFrame(
                     ProfileCircle(
                         model = myProfileUrl,
                         borderColor = contentColor,
-                        onSuccess = onImageLoaded // 여기 추가
+                        onSuccess = onImageLoaded
                     )
                     ProfileCircle(
                         model = partnerProfileUrl,
                         borderColor = contentColor,
-                        onSuccess = onImageLoaded // 여기 추가
+                        onSuccess = onImageLoaded
                     )
                 }
             }

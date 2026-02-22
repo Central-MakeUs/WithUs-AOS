@@ -5,6 +5,6 @@ import androidx.compose.ui.text.input.TextFieldValue
 
 data class UserInfo(
     val nickname: TextFieldValue,
-    val birthday: String = "",
+    val birthday: TextFieldValue = TextFieldValue(""),
     val serverProfileUrl: String? = null,
     val selectedLocalUri: Uri? = null)

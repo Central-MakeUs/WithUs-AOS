@@ -11,7 +11,7 @@ data class WeekMemorySummary(
     val title: String,
     val customMemoryId: Long?,
     val weekEndDate: String?,
-    val status: MemoryStatus,
+    val status: String,
     val needCreateImageUrls: List<String>,
     val createdImageUrl: String?,
     val createdAt: String?

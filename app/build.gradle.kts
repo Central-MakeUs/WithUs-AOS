@@ -8,10 +8,10 @@ plugins {
     alias(libs.plugins.hilt.android) // Hilt 플러그인 적용
     id("kotlin-kapt") // 또는 id("com.google.devtools.ksp")
     id("com.google.gms.google-services")
+    alias(libs.plugins.ksp)
 }
 
 android {
-
     buildTypes {
         getByName("release") {
             isMinifyEnabled = true
@@ -28,7 +28,7 @@ android {
 
     defaultConfig {
 //        applicationId = "com.yeogijeogi.withus_test"
-        applicationId = "com.yeogijeogi.withus"
+        applicationId = "com.yeogijeogi.android.withus"
         minSdk = 26
         targetSdk = 35
         versionCode = 5
@@ -44,15 +44,6 @@ android {
         compose = true
     }
 
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-        }
-    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -80,6 +71,10 @@ dependencies {
     implementation(libs.ui)
     implementation(libs.androidx.material3)
     implementation(libs.androidx.compose.ui.text)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.compose.runtime.livedata)
+    ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
@@ -95,6 +90,9 @@ dependencies {
 
     implementation(libs.kotlinx.coroutines.rx3)
     implementation(libs.androidx.window)
+
+    implementation(libs.accompanist.pager)
+    implementation(libs.accompanist.pager.indicators)
 
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.6")

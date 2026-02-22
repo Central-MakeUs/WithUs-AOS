@@ -1,7 +1,18 @@
 package com.widthus.app.screen
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,11 +28,13 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowForward
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -29,24 +42,32 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.ImageLoader
 import coil.compose.AsyncImage
-import com.widthus.app.model.LocalPartnerNickname
-import com.widthus.app.model.LocalUserNickname
-import com.widthus.app.viewmodel.AuthViewModel
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.widthus.app.model.LocalPartnerInfo
+import com.widthus.app.model.LocalUserInfo
 import com.widthus.app.viewmodel.MainViewModel
 import com.widthus.app.viewmodel.MemoryViewModel
 import com.withus.app.R
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.withus.app.debug
 import org.withus.app.model.MemoryStatus
 import org.withus.app.model.WeekMemorySummary
 import org.withus.app.repository.TestTest
+import saveBitmapToGallery
 import java.time.LocalDate
 
 
@@ -81,8 +102,53 @@ fun MemoryArchiveScreen(
 @Composable
 fun MemoryScreen(
     viewModel: MemoryViewModel,
-    onCreateClick: () -> Unit // 함수 타입을 인자로 받음
+    onCreateClick: () -> Unit
 ) {
+
+    val context = LocalContext.current
+
+    var showSummaryDialog by remember { mutableStateOf(false) }
+    var selectedImageUrl by remember { mutableStateOf("") }
+
+    // 1. 필요한 권한 설정
+    val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            onCreateClick()
+        } else {
+            // 권한 거부 시 토스트를 띄우고 설정으로 유도
+            Toast.makeText(context, "권한이 거부되었습니다. 설정에서 허용해 주세요.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+
+    val handleButtonClick = {
+        val isGranted = ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED
+
+        // 이전에 거부한 적이 있는지 확인
+        val shouldShowRationale = (context as? Activity)?.shouldShowRequestPermissionRationale(requiredPermission) ?: false
+
+        if (isGranted) {
+            // 1. 이미 권한이 있으면 바로 실행
+            onCreateClick()
+        } else {
+            // 2. 권한이 없는 경우
+            if (shouldShowRationale) {
+                // 사용자가 한 번 거부했던 상태 -> 다시 시스템 팝업 띄우기
+                launcher.launch(requiredPermission)
+            } else {
+                launcher.launch(requiredPermission)
+            }
+        }
+    }
+
     var showSheet by remember { mutableStateOf(false) }
     val memoryData = viewModel.memoryData
 
@@ -114,69 +180,96 @@ fun MemoryScreen(
     Scaffold(
         containerColor = Color.White
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
 
-            // 4. [캡처 전용 오버레이]
-            if (captureTargetSummary != null) {
-                Box(
-                    modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { },
-                    contentAlignment = Alignment.Center
-                ) {
-                    // 사용자에게는 로딩 바만 보여줌
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Color.White)
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text("추억을 생성하고 있어요...", color = Color.White)
-                    }
-
-                    // [핵심] 로딩 바 아래에 숨겨서 실제로 렌더링 (캡처 대상)
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+            ) {
+                // 4. [캡처 전용 오버레이]
+                if (captureTargetSummary != null) {
                     Box(
-                        modifier = Modifier
-                            .size(360.dp, 600.dp) // 표준화된 캡처 사이즈 고정
-                            .alpha(0.01f) // 아주 미세하게 남겨 렌더링 강제
-                            .drawWithContent {
-                                graphicsLayer.record { this@drawWithContent.drawContent() }
-                                // drawLayer(graphicsLayer) // 화면에 실제로 그릴 필요는 없음
-                            }
+                        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable { },
+                        contentAlignment = Alignment.Center
                     ) {
-                        TwelveCutFrame(
-                            images = captureTargetSummary!!.needCreateImageUrls.map { Uri.parse(it) },
-                            backgroundColor = Color.White,
-                            contentColor = Color.Black,
-                            title = captureTargetSummary!!.title.split(" (").first(),
-                            myProfileUrl = TestTest.testImageUrl, // 실제 프로필 데이터
-                            partnerProfileUrl = TestTest.testImageUrl,
-                            onSlotClick = {},
-                            currentStep = ManualCreateStep.RESULT,
-                            onImageLoaded = { loadedCount++ }
-                        )
+                        // 사용자에게는 로딩 바만 보여줌
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = Color.White)
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Text("추억을 생성하고 있어요...", color = Color.White)
+                        }
+
+                        // [핵심] 로딩 바 아래에 숨겨서 실제로 렌더링 (캡처 대상)
+                        Box(
+                            modifier = Modifier
+                                .size(360.dp, 600.dp) // 표준화된 캡처 사이즈 고정
+                                .alpha(0.01f) // 아주 미세하게 남겨 렌더링 강제
+                                .drawWithContent {
+                                    graphicsLayer.record { this@drawWithContent.drawContent() }
+                                    // drawLayer(graphicsLayer) // 화면에 실제로 그릴 필요는 없음
+                                }
+                        ) {
+                            TwelveCutFrame(
+                                images = captureTargetSummary!!.needCreateImageUrls.map { Uri.parse(it) },
+                                backgroundColor = Color.White,
+                                contentColor = Color.Black,
+                                title = captureTargetSummary!!.title.split(" (").first(),
+                                myProfileUrl = TestTest.testImageUrl, // 실제 프로필 데이터
+                                partnerProfileUrl = TestTest.testImageUrl,
+                                onSlotClick = {},
+                                currentStep = ManualCreateStep.RESULT,
+                                onImageLoaded = { loadedCount++ }
+                            )
+                        }
+                    }
+                }
+
+                // 상단 영역
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text("추억", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(20.dp))
+                    ManualCreateBanner(
+                        onClick = handleButtonClick, nickName = LocalUserInfo.current.nickname.text, LocalPartnerInfo.current.nickname.text
+                    )
+                    Spacer(modifier = Modifier.height(30.dp))
+                    MonthSelector(viewModel.currentMonth) { showSheet = true }
+                }
+
+                // 주차별 리스트 (가로 스크롤)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    memoryData?.weekMemorySummaries?.let { items ->
+                        items(items) { summary ->
+                            MemoryWeekCard(
+                                summary, onAutoCreateClick = { captureTargetSummary = it },
+                                onCardClick = {
+                                    showSummaryDialog = true
+                                    selectedImageUrl = it.createdImageUrl!!
+                                }
+                            )
+                        }
                     }
                 }
             }
-
-            // 상단 영역
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text("추억", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(20.dp))
-                ManualCreateBanner(
-                    onClick = onCreateClick, nickName = LocalUserNickname.current.nickname.text, LocalPartnerNickname.current.nickname.text
-                )
-                Spacer(modifier = Modifier.height(30.dp))
-                MonthSelector(viewModel.currentMonth) { showSheet = true }
-            }
-
-            // 주차별 리스트 (가로 스크롤)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                memoryData?.weekMemorySummaries?.let { items ->
-                    items(items) { summary ->
-                        MemoryWeekCard(summary, memoryViewModel = viewModel, onAutoCreateClick = { captureTargetSummary = it })
+            if (showSummaryDialog) {
+                Dialog(
+                    onDismissRequest = { showSummaryDialog = false },
+                    properties = DialogProperties(
+                        usePlatformDefaultWidth = false // 전체 화면을 채우기 위한 설정
+                    )
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = Color.Black // 배경색 설정
+                    ) {
+                        // 기존에 만드신 MonthlySummaryScreen 호출
+                        MonthlySummaryScreen(
+                            imageUrl = selectedImageUrl,
+                            onClose = { showSummaryDialog = false } // 닫기 기능 추가 권장
+                        )
                     }
                 }
             }
@@ -198,8 +291,8 @@ fun MemoryScreen(
 @Composable
 fun MemoryWeekCard(
     summary: WeekMemorySummary,
-    memoryViewModel: MemoryViewModel,
-    onAutoCreateClick: (WeekMemorySummary) -> Unit
+    onAutoCreateClick: (WeekMemorySummary) -> Unit,
+    onCardClick: (WeekMemorySummary) -> Unit
 ) {
 
     val weekTitle = summary.title.split(" (").firstOrNull() ?: summary.title
@@ -214,20 +307,21 @@ fun MemoryWeekCard(
                 .aspectRatio(0.75f)
                 .clip(RoundedCornerShape(12.dp))
         ) {
+            debug("summary status : ${summary.status}")
             when (summary.status) {
-                MemoryStatus.UNAVAILABLE -> {
+                MemoryStatus.UNAVAILABLE.name -> {
                     // [UNAVAILABLE] 사진 부족 (이미지 f1c918 왼쪽)
                     Image(
                         painter = painterResource(id = R.drawable.img_background_blur), // 블러된 배경
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        contentScale = ContentScale.FillBounds
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.4f))
-                    )
+//                    Box(
+//                        modifier = Modifier
+//                            .fillMaxSize()
+//                            .background(Color.Black.copy(alpha = 0.4f))
+//                    )
                     Text(
                         text = "두명 모두 6장 이상\n사진을 보내면\n추억이 자동 생성돼요.",
                         color = Color.White,
@@ -238,7 +332,7 @@ fun MemoryWeekCard(
                     )
                 }
 
-                MemoryStatus.NEED_CREATE -> {
+                MemoryStatus.NEED_CREATE.name -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -250,7 +344,7 @@ fun MemoryWeekCard(
                             painter = painterResource(id = R.drawable.img_background_blur),
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
+                            contentScale = ContentScale.FillBounds
                         )
                         Text(
                             text = "${weekTitle} 추억이 만들어졌어요.\n화면을 터치해 확인해 보세요!",
@@ -263,13 +357,15 @@ fun MemoryWeekCard(
                     }
                 }
 
-                MemoryStatus.CREATED -> {
-                    // [CREATED] 생성 완료 (이미지 f1c9b7)
+                MemoryStatus.CREATED.name    -> {
+                    // [CREATED] 생성 완료 (이미지 f1c9rb7)
                     AsyncImage(
                         model = summary.createdImageUrl,
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
+                        modifier = Modifier.fillMaxSize().clickable {
+                            onCardClick(summary)
+                        },
+                        contentScale = ContentScale.FillBounds
                     )
                 }
             }
@@ -466,161 +562,98 @@ fun MonthItem(
 }
 
 @Composable
-fun AutoCaptureFrame(
-    imageUrls: List<String>,
-    title: String,
-    myProfileUrl: String?,
-    partnerProfileUrl: String?,
-    graphicsLayer: GraphicsLayer,
-    onReadyToCapture: () -> Unit
+fun MonthlySummaryScreen(
+    imageUrl: String,
+    onClose: () -> Unit // 닫기 콜백 추가
 ) {
-    // 총 14장의 이미지 로딩 상태 추적 (메인 12장 + 프로필 2장)
-    var loadedImagesCount by remember { mutableIntStateOf(0) }
-    val totalRequired = imageUrls.size
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
-    debug("loadedImagesCount : $loadedImagesCount")
-
-    LaunchedEffect(loadedImagesCount) {
-        if (loadedImagesCount >= totalRequired) {
-            // 모든 이미지가 로드된 후 렌더링이 완료될 시간을 넉넉히 줌 (에러 방지)
-            delay(500)
-            debug("onReadyToCapture !")
-            onReadyToCapture()
-        }
-    }
-
-    // 캡처 대상이 되는 루트 컨테이너
-    Column(
-        modifier = Modifier
-            .width(360.dp) // 캡처될 이미지의 기준 너비 설정
-        .wrapContentHeight()
-            .drawWithContent {
-                // graphicsLayer에 전체 내용을 기록
-                graphicsLayer.record {
-                    this@drawWithContent.drawContent()
-                }
-            }
-            .background(Color.White) // 배경색 흰색 고정
-        .padding(16.dp)) {
-        // [1] 사진 그리드 영역 (4행 3열)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            imageUrls.chunked(3).forEach { rowImages ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    rowImages.forEach { url ->
-                        AsyncImage(
-                            model = url,
-                            contentDescription = null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f),
-                            contentScale = ContentScale.Crop,
-                            onSuccess = { loadedImagesCount++ },
-                            onError = { loadedImagesCount++ } // 에러 시에도 카운트는 올려야 캡처 진행됨
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // [2] 하단 Footer (텍스트 + 프로필)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(
-                text = title.ifEmpty { "우리의 추억" },
-                color = Color.Black,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "by",
-                    color = Color.Black,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
-                    ProfileCircleForCapture(myProfileUrl) {
-                        debug("ProfileCircleForCapture onSuccess ! ")
-                        loadedImagesCount++
-                    }
-                    ProfileCircleForCapture(partnerProfileUrl) { loadedImagesCount++ }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ProfileCircleForCapture(model: String?, onSuccess: () -> Unit) {
-    AsyncImage(
-        model = model,
-        contentDescription = null,
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .border(1.5.dp, Color.White, CircleShape),
-        contentScale = ContentScale.Crop,
-        onSuccess = { onSuccess() },
-        onError = { onSuccess() })
-}
-
-@Composable
-fun AutoFrameCompositeLayout(
-    imageUrls: List<String>,
-    title: String,
-    graphicsLayer: GraphicsLayer,
-    onAllImagesLoaded: () -> Unit
-) {
-    var loadedCount by remember { mutableIntStateOf(0) }
-
-    // 모든 이미지 로드 완료 체크
-    LaunchedEffect(loadedCount) {
-        if (loadedCount >= 12) { // 12장이 모두 로드되면
-            delay(500) // 렌더링 안정화를 위해 살짝 대기
-            onAllImagesLoaded()
-        }
-    }
-
-    // 실제 캡처될 디자인 (흰색 배경 프레임)
-    Column(
-        modifier = Modifier
-            .width(360.dp) // 적절한 출력 너비
-        .drawWithContent {
-            graphicsLayer.record { this@drawWithContent.drawContent() }
-        }
-            .background(Color.White)
-            .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        // 4x3 또는 3x4 그리드 (12장)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            repeat(4) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(3) { col ->
-                        val index = row * 3 + col
-                        AsyncImage(
-                            model = imageUrls.getOrNull(index),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(1f),
-                            contentScale = ContentScale.Crop,
-                            onSuccess = { loadedCount++ })
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 하단 타이틀 (검은색 글자)
-        Text(
-            text = title, color = Color.Black, fontSize = 18.sp, fontWeight = FontWeight.Bold
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 1. 맨 뒷배경: 블러 처리
+        AsyncImage(
+            model = imageUrl,
+            contentDescription = "블러 배경",
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(40.dp),
+            contentScale = ContentScale.Crop
         )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f)) // 가독성을 위해 알파값 살짝 조정
+        )
+
+        // 2. 화면 배치 (상단 닫기 버튼 + 중앙 이미지 + 하단 바)
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 상단 닫기 버튼 영역
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp, end = 16.dp),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                IconButton(onClick = onClose) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "닫기",
+                        tint = Color.White
+                    )
+                }
+            }
+
+            // 상단 이미지 영역
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 8.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                AsyncImage(
+                    model = imageUrl,
+                    contentDescription = "요약 이미지",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+
+            // 하단 공유 바
+            QuestionDetailBottomBar(
+                onShare = {
+                    scope.launch {
+                        getBitmapFromUrl(context, imageUrl)?.let { shareBitmap(context, it) }
+                    }
+                },
+                onInstagram = {
+                    scope.launch {
+                        getBitmapFromUrl(context, imageUrl)?.let { shareToInstagram(context, it) }
+                    }
+                },
+                onDownload = {
+                    scope.launch {
+                        getBitmapFromUrl(context, imageUrl)?.let { saveBitmapToGallery(context, it) }
+                    }
+                }
+            )
+        }
+    }
+}
+
+
+suspend fun getBitmapFromUrl(context: Context, imageUrl: String): Bitmap? {
+    val loader = ImageLoader(context)
+    val request = ImageRequest.Builder(context)
+        .data(imageUrl)
+        .allowHardware(false) // 중요: 비트맵 조작이나 저장을 위해 하드웨어 가속 비활성화
+        .build()
+
+    val result = loader.execute(request)
+    return if (result is SuccessResult) {
+        (result.drawable as? BitmapDrawable)?.bitmap
+    } else {
+        null
     }
 }

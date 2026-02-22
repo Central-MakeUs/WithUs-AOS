@@ -20,7 +20,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -36,21 +35,23 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -88,11 +89,15 @@ import org.withus.app.debug
 import org.withus.app.model.CoupleQuestionData
 import org.withus.app.model.JoinCouplePreviewData
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import coil.compose.SubcomposeAsyncImage
 import com.widthus.app.utils.BirthdayHintTransformation
 import org.withus.app.model.UserAnswerInfo
 
@@ -124,19 +129,22 @@ fun StepInputScreen(
     // 에러 상태 체크
     val isNicknameError =
         nickname.isNotEmpty() && (nickname.length !in 2..8)
-    // 생일 에러: 입력이 시작되었으나 8자가 아닐 때
-    val isBirthdayError = viewModel.birthdayValue.toString()
-        .isNotEmpty() && viewModel.birthdayValue.toString().length < 8
 
-    val raw = viewModel.birthdayValue.text
+    val birthdayValue = viewModel.currentUserInfo.birthday
+
+    // 생일 에러: 입력이 시작되었으나 8자가 아닐 때
+    val isBirthdayError = birthdayValue.toString()
+        .isNotEmpty() && birthdayValue.toString().length < 8
+
+    val raw = birthdayValue.text
     val digits = raw.filter { it.isDigit() }
 
-    debug("viewModel.birthdayValue.text='${raw}', digits='${digits}', textLen=${raw.length}, digitLen=${digits.length}, selection=${viewModel.birthdayValue.selection}")
+    debug("viewModel.birthdayValue.text='${raw}', digits='${digits}', textLen=${raw.length}, digitLen=${digits.length}, selection=${birthdayValue.selection}")
     // 버튼 활성화 유효성 검사
     val currentValid = when (currentStep) {
         1 -> nickname.length in 2..8
         2 -> {
-            val digits = viewModel.birthdayValue.text.filter { it.isDigit() }
+            val digits = birthdayValue.text.filter { it.isDigit() }
             // 8자리이면서 + 실제 유효한 날짜여야 true
             digits.length != 8 || isValidDate(digits)
         }
@@ -161,7 +169,11 @@ fun StepInputScreen(
                         },
                         modifier = Modifier.align(Alignment.CenterStart)
                     ) {
-                        Icon(painterResource(R.drawable.ic_arrow), contentDescription = "취소", tint = Color.Black)
+                        Icon(
+                            painterResource(R.drawable.ic_arrow),
+                            contentDescription = "취소",
+                            tint = Color.Black
+                        )
                     }
                 }
 
@@ -169,16 +181,19 @@ fun StepInputScreen(
                 Text(
                     text = buildAnnotatedString {
                         // 현재 단계 강조 (빨간색)
-                        withStyle(style = SpanStyle(
-                            color = Color(0xFFE95053),
-                            fontWeight = FontWeight.Bold
-                        )
+                        withStyle(
+                            style = SpanStyle(
+                                color = Color(0xFFE95053),
+                                fontWeight = FontWeight.Bold
+                            )
                         ) {
-                            append(when(currentStep) {
-                                1 -> "1"
-                                2 -> "2"
-                                else -> "3"
-                            })
+                            append(
+                                when (currentStep) {
+                                    1 -> "1"
+                                    2 -> "2"
+                                    else -> "3"
+                                }
+                            )
                         }
                         // 전체 단계
                         withStyle(style = SpanStyle(color = Color.Gray)) {
@@ -223,17 +238,11 @@ fun StepInputScreen(
 
             Spacer(modifier = Modifier.height(60.dp))
 
-            val currentText = if (currentStep == 1) {
-                nickname
-            } else {
-                viewModel.birthdayValue.toString() // 명시적으로 String 변환
-            }
-
             // 2. 입력 영역 (닉네임 & 생일)
             if (currentStep == 1 || currentStep == 2) {
                 val textValue = when (currentStep) {
                     1 -> viewModel.currentUserInfo.nickname // 뷰모델 상태 객체를 그대로 사용
-                    2 -> viewModel.birthdayValue
+                    2 -> birthdayValue
                     else -> TextFieldValue("")
                 }
 
@@ -255,8 +264,17 @@ fun StepInputScreen(
                         textAlign = TextAlign.Center,
                         color = Color.Black
                     ),
-                    // [중요] placeholder는 제거하거나 null 처리
-                    placeholder = null,
+                    placeholder = {
+                        if (currentStep == 1) {
+                            Text(
+                                text = "닉네임을 입력해주세요.",
+                                color = Color.Gray,
+                                fontSize = 18.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = TextAlign.Center // 입력창 텍스트와 정렬 맞춤
+                            )
+                        }
+                    },
                     // [중요] 마스크 적용
                     visualTransformation = if (currentStep == 2) birthdayMask else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(
@@ -811,6 +829,7 @@ fun OnboardingConnectScreen(
     onCloseClick: () -> Unit,
     topBar: @Composable () -> Unit,
     title: String = "${nickname}님, 가입을 축하드려요!",
+    content: String = "상대방을 연결하고\n둘만의 추억을 쌓아가요"
 ) {
     Scaffold(
         containerColor = Color.White, topBar = topBar
@@ -826,7 +845,7 @@ fun OnboardingConnectScreen(
             Text(title, fontSize = 18.sp)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                "상대방을 연결하고\n둘만의 추억을 쌓아가요",
+                text = content,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -879,8 +898,7 @@ fun OnboardingConnectScreen(
 }
 
 @Composable
-fun ConnectionPendingScreen(
-    viewModel: MainViewModel,
+fun BasicContentScreen(
     title: String,
     body: String,
     buttonText: String,
@@ -902,7 +920,7 @@ fun ConnectionPendingScreen(
             // 1. 상단 타이틀
             Text(
                 text = title,
-                fontSize = 26.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 lineHeight = 34.sp
@@ -915,7 +933,6 @@ fun ConnectionPendingScreen(
                 modifier = Modifier
                     .size(220.dp)
                     .clip(RoundedCornerShape(32.dp)) // 이미지와 유사한 둥근 모서리
-                    .background(Color(0xFFF0F0F0)), contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
                     model = R.drawable.img_not_connected_yet,
@@ -1483,6 +1500,8 @@ fun KeywordSelectionScreen(
 
     val isKeywordInit = !viewModel.coupleKeyword.collectAsState().value.isEmpty()
 
+    debug("isKeywordInit : $isKeywordInit")
+
     val keywordContents = remember(isKeywordInit, defaultKeywords, editKeywords) {
         if (isKeywordInit) {
             editKeywords.map { it.content }
@@ -1494,6 +1513,7 @@ fun KeywordSelectionScreen(
     LaunchedEffect(Unit) {
         if (isKeywordInit) {
             viewModel.loadEditableKeywords()
+            viewModel.getCoupleKeyword()
         } else {
             viewModel.loadDefaultKeywords()
         }
@@ -1504,6 +1524,7 @@ fun KeywordSelectionScreen(
     var showAddSheet by remember { mutableStateOf(false) }
 
     val isNextEnabled = selectedKeywords.size in 1..3
+    debug("savedCoupleKeywords : $savedCoupleKeywords")
 
     LaunchedEffect(savedCoupleKeywords) {
         if (savedCoupleKeywords.isNotEmpty()) {
@@ -1867,7 +1888,8 @@ val PlaceholderGalleryIcon = Icons.Default.PhotoLibrary
 fun HomeScreen(
     viewModel: MainViewModel,
     mediaManager: ImageMediaManager,
-    onNavigateToKeywordSelect: () -> Unit
+    onNavigateToKeywordSelect: () -> Unit,
+    onNavigateToNotificationScreen: () -> Unit
 ) {
     val mainTabs = listOf(MainTab.TODAY_QUESTION, MainTab.TODAY_DAILY)
     val selectedMainTab by viewModel.selectedMainTab.collectAsState()
@@ -1886,6 +1908,16 @@ fun HomeScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("WITHUS", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp) },
+                actions = {
+                    Icon(
+                        imageVector = Icons.Outlined.Notifications,
+                        contentDescription = null,
+                        tint = Color.Black,
+                        modifier = Modifier.clickable {
+                            onNavigateToNotificationScreen()
+                        }.padding(end = 16.dp)
+                    )
+                },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
             )
         },
@@ -1896,7 +1928,6 @@ fun HomeScreen(
                 .padding(paddingValues)
                 .fillMaxSize()
         ) {
-
             // 1. 메인 탭 (질문 vs 일상) UI 구현 (기존 코드 유지)
             Row(modifier = Modifier.fillMaxWidth()) {
                 mainTabs.forEach { tabTitle ->
@@ -1904,7 +1935,7 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { viewModel.updateMainTab(tabTitle)},
+                            .clickable { viewModel.updateMainTab(tabTitle) },
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -1985,7 +2016,7 @@ fun HomeScreen(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(30.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         // 공통 컨텐츠 영역 호출
                         TodayQuestionContentLegacy(
@@ -1999,125 +2030,6 @@ fun HomeScreen(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun UploadedPhotoItem(imageUri: Uri?, label: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier) {
-        AsyncImage(
-            model = imageUri,
-            contentDescription = label,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop
-        )
-        Surface(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp),
-            color = Color.Black.copy(alpha = 0.5f),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Text(
-                text = label,
-                color = Color.White,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
-fun QuestionHeader(question: String, title: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = title, fontSize = 14.sp, color = Color.Gray)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = question,
-            fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
-        )
-    }
-}
-
-@Composable
-fun ComparisonLayout(
-    myInfo: UserAnswerInfo?,
-    partnerInfo: UserAnswerInfo?,
-    isPartnerUploaded: Boolean,
-    onPoke: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(500.dp)
-            .clip(RoundedCornerShape(32.dp))
-            .background(Color(0xFFF5F5F5))
-    ) {
-        // 내 영역
-        ImageSection(
-            imageUrl = myInfo?.questionImageUrl,
-            profileUrl = myInfo?.profileThumbnailImageUrl,
-            name = myInfo?.name ?: "나",
-            time = myInfo?.answeredAt ?: "방금 전",
-            modifier = Modifier.weight(1f)
-        )
-
-        Spacer(modifier = Modifier.height(2.dp))
-
-        // 상대 영역
-        if (isPartnerUploaded) {
-            ImageSection(
-                imageUrl = partnerInfo?.questionImageUrl,
-                profileUrl = partnerInfo?.profileThumbnailImageUrl,
-                name = partnerInfo?.name ?: "상대방",
-                time = partnerInfo?.answeredAt ?: "",
-                modifier = Modifier.weight(1f)
-            )
-        } else {
-            // 콕 찌르기 영역
-            PokePlaceholder(onPoke = onPoke, modifier = Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-fun PokePlaceholder(
-    onPoke: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "사진을 기다리고 있다고\n상대방에게 알림을 보내보세요!",
-                color = Color.Gray,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 18.sp
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Button(
-                onClick = onPoke,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(
-                        0xFF222222
-                    )
-                ),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(
-                    painterResource(id = android.R.drawable.ic_input_add),
-                    null,
-                    tint = Color.White
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("콕 찌르기", fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -2165,14 +2077,14 @@ fun TodayQuestionContentLegacy(
 
     if (isUserUploaded) {
         // [나만 보냈거나 둘 다 보낸 경우] -> 2분할 레이아웃
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.background(Color.White)) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(32.dp))
-                    .background(Color(0xFFF5F5F5))
+//                    .background(Color(0xFFF5F5F5))
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // [위 영역] 나
@@ -2207,7 +2119,7 @@ fun TodayQuestionContentLegacy(
                                 Text(
                                     "사진을 기다리고 있다고\n상대방에게 알림을 보내보세요!",
                                     color = Color.Gray,
-                                    fontSize = 12.sp,
+                                    fontSize = 16.sp,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(16.dp))
@@ -2249,13 +2161,32 @@ fun TodayQuestionContentLegacy(
             Box(modifier = Modifier.fillMaxSize()) {
                 // 1. 배경 설정 (상대방만 보냈을 경우 블러 이미지 배경)
                 if (isPartnerOnly) {
-                    AsyncImage(
+                    SubcomposeAsyncImage(
                         model = partnerInfo?.questionImageUrl,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
-                            .blur(30.dp), // 강한 블러 효과
-                        contentScale = ContentScale.Crop
+                            .blur(30.dp),
+                        contentScale = ContentScale.Crop,
+                        // [핵심] 로딩 중일 때 표시할 UI
+                        loading = {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    color = Color.White.copy(alpha = 0.5f),
+                                    strokeWidth = 2.dp
+                                )
+                            }
+                        },
+                        error = {
+                            Icon(
+                                imageVector = Icons.Default.BrokenImage,
+                                contentDescription = null,
+                                tint = Color.Gray
+                            )
+                        }
                     )
                     // 이미지 위를 어둡게 덮어서 글씨 가독성 확보
                     Box(
@@ -2303,7 +2234,8 @@ fun TodayQuestionContentLegacy(
                         }
                     }
 
-                    val title = if (selectedTab == MainTab.TODAY_QUESTION) "#${data.questionNumber}" else "오늘의 일상"
+                    val title =
+                        if (selectedTab == MainTab.TODAY_QUESTION) "#${data.questionNumber}" else "오늘의 일상"
                     debug("title : $title, selectedTab : $selectedTab")
 
                     // [중앙 영역] 질문 정보 및 일러스트
@@ -2330,7 +2262,7 @@ fun TodayQuestionContentLegacy(
 
                         // 아무도 안 보냈을 때만 일러스트 표시 (image_f4b25d.png 참고)
                         if (!isPartnerOnly) {
-                            Spacer(modifier = Modifier.height(30.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             AsyncImage(
                                 model = R.drawable.image_today_question_default, // 강아지/고양이 일러스트
                                 contentDescription = null,
@@ -2384,9 +2316,11 @@ fun TodayQuestionContentLegacy(
                             showSheet = false
                             showPhotoFlow = true // 다이얼로그 실행
                         },
-                        onGalleryClick = { mediaManager.launchGallery {
-                            onUpload(it)
-                        } }
+                        onGalleryClick = {
+                            mediaManager.launchGallery {
+                                onUpload(it)
+                            }
+                        }
                     )
                 }
             }
@@ -2404,32 +2338,72 @@ fun ImageSectionLegacy(
 ) {
     debug("imageUrl : $imageUrl")
     Box(modifier = modifier.fillMaxWidth()) {
-        AsyncImage(
+        // 1. 메인 이미지 (로딩 인디케이터 포함)
+        SubcomposeAsyncImage(
             model = imageUrl,
             contentDescription = null,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Crop,
-            alignment = Alignment.Center
+            alignment = Alignment.Center,
+            loading = {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(Color.DarkGray.copy(alpha = 0.3f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            },
+            error = {
+                // 이미지 로드 실패 시 보일 배경
+                Box(modifier = Modifier.fillMaxSize().background(Color.LightGray))
+            }
         )
+
         // 상단 오버레이 정보
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
+        Row(
+            modifier = Modifier
+                .padding(16.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // 2. 프로필 이미지 (간결한 로딩/에러 처리)
+            SubcomposeAsyncImage(
                 model = profileUrl ?: R.drawable.image_today_question_default,
                 contentDescription = null,
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(Color.Gray)
+                    .background(Color.Gray),
+                contentScale = ContentScale.Crop,
+                loading = {
+                    // 프로필은 작으므로 그냥 회색 원으로 표시
+                    Box(modifier = Modifier.fillMaxSize().background(Color.LightGray))
+                }
             )
+
             Spacer(modifier = Modifier.width(8.dp))
+
             Column {
-                Text(name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(time, color = Color.White.copy(0.8f), fontSize = 10.sp)
+                Text(
+                    text = name,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 4f)) // 가독성을 위한 그림자
+                )
+                Text(
+                    text = time,
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 10.sp
+                )
             }
         }
     }
 }
-
 
 @Composable
 fun LockedCardLayout(
@@ -2519,7 +2493,8 @@ fun LockedCardLayout(
         onCameraClick = { showSheet = false; showPhotoFlow = true },
         onGalleryClick = { mediaManager.launchGallery { onUpload(it) } }
     )
-*/}
+*/
+}
 
 
 @Composable
@@ -2528,7 +2503,7 @@ fun DailyEmptyContent(onRegisterClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F7F7)) // 배경색 (이미지와 유사한 연회색)
+            .background(Color(0xFFFFFFFF)) // 배경색 (이미지와 유사한 연회색)
             .padding(horizontal = 20.dp), // 좌우 여백
         contentAlignment = Alignment.Center // 화면 중앙 정렬
     ) {
@@ -2658,11 +2633,12 @@ fun KeywordTabChip(
 @Composable
 fun ProfileImagePicker(
     uri: Uri?,
-    onImageClick: () -> Unit
+    size: Int = 260,
+    onImageClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(260.dp)
+            .size(size.dp)
             .clip(CircleShape)
             .clickable { onImageClick() },
         contentAlignment = Alignment.Center
@@ -2758,3 +2734,38 @@ fun PokeSuccessDialog(onDismiss: () -> Unit) {
         shape = RoundedCornerShape(16.dp)
     )
 }
+
+@Composable
+fun LoadingOverlay(isLoading: Boolean) {
+    if (isLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f)) // 세련된 반투명 검정
+                .pointerInput(Unit) {}, // 하위 뷰로 클릭 이벤트 전달 방지
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .size(120.dp)
+                    .background(Color.White, shape = RoundedCornerShape(16.dp)) // 모서리가 둥근 흰색 박스
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFE95053), // 포인트 컬러
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(40.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = "처리 중...",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.Black
+                )
+            }
+        }
+    }
+}
+

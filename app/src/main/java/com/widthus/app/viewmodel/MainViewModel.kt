@@ -19,11 +19,13 @@ import androidx.navigation.NavHostController
 import com.widthus.app.model.OnboardingPage
 import com.widthus.app.screen.BottomNavItem
 import com.widthus.app.screen.Screen
+import com.widthus.app.utils.LoadingManager
 import com.widthus.app.utils.PreferenceManager
 import com.widthus.app.widget.MyWithUsWidget
 import com.withus.app.R
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -31,14 +33,19 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.withus.app.debug
 import org.withus.app.model.ApiException
 import org.withus.app.model.ArchiveDateGroup
+import org.withus.app.model.ArchiveItemRequest
 import org.withus.app.model.ArchiveQuestionItem
 import org.withus.app.model.ArchiveUserAnswerInfo
+import org.withus.app.model.BulkDeleteRequest
 import org.withus.app.model.CalendarDayInfo
 import org.withus.app.model.CoupleKeyword
 import org.withus.app.model.CoupleQuestionData
@@ -82,14 +89,23 @@ class MainViewModel @Inject constructor(
     private val _selectedMainTab = MutableStateFlow("오늘의 질문")
     val selectedMainTab: StateFlow<String> = _selectedMainTab
 
+    private val _isConnect = MutableStateFlow(false)
+    val isConnect: StateFlow<Boolean> = _isConnect.asStateFlow()
+
     val startDestination: StateFlow<String?> = preferenceManager.isOnboardingComplete
-        .map { isComplete ->
-            if (isComplete) Screen.Login.route else Screen.Onboarding.route
+        .flatMapLatest { isOnboardingComplete ->
+            if (!isOnboardingComplete) {
+                // 1. 온보딩 안 했으면 무조건 온보딩으로
+                flowOf(Screen.Onboarding.route)
+            } else {
+                // 2. 온보딩 완료 시, 토큰 및 유저 상태 체크
+                checkStartDestinationAfterOnboarding()
+            }
         }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
-            initialValue = null
+            initialValue = null // 로딩 중 상태 (스플래시 화면 등에서 활용)
         )
 
     fun updateMainTab(tab: String) {
@@ -132,8 +148,6 @@ class MainViewModel @Inject constructor(
     private val _memorySets = mutableStateListOf<CoupleQuestionData>()
     val memorySets: List<CoupleQuestionData> = _memorySets
 
-    var isConnect = false
-
     private val _displayedMonths = mutableStateListOf<YearMonth>() // 여기서 바로 초기화!
     val displayedMonths: List<YearMonth> = _displayedMonths
 
@@ -145,33 +159,17 @@ class MainViewModel @Inject constructor(
         for (i in 0 until 12) {
             _displayedMonths.add(current.minusMonths(i.toLong()))
         }
+        viewModelScope.launch {
+            preferenceManager.isConnectFlow.collect { savedStatus ->
+                _isConnect.value = savedStatus
+            }
+        }
     }
 
 
     // 3단계: 첫 만남 기념일
     var anniversaryDate by mutableStateOf("")
         private set
-
-    fun updateAnniversaryDate(input: String) {
-        val current = YearMonth.now()
-
-        if (input.length <= 8 && input.all { it.isDigit() }) {
-            anniversaryDate = input
-        }
-    }
-
-    // 4단계: 프로필 이미지 URI
-
-//    var userUploadedImage by mutableStateOf<Uri?>(null)
-    var userUploadedImage by mutableStateOf<Uri?>(
-        Uri.parse("https://img1.daumcdn.net/thumb/R1280x0.fjpg/?fname=http://t1.daumcdn.net/brunch/service/user/1dEO/image/CIieqAqy0KlR6UdFHxrc1NsGtVM.jpg")
-    )
-
-//    var partnerUploadedImage by mutableStateOf<Uri?>(
-//        Uri.parse("https://img1.daumcdn.net/thumb/R1280x0.fjpg/?fname=http://t1.daumcdn.net/brunch/service/user/1dEO/image/CIieqAqy0KlR6UdFHxrc1NsGtVM.jpg")
-//    )
-    var partnerUploadedImage by mutableStateOf<Uri?>(null)
-
 
     var selectedImageUri by mutableStateOf<Uri?>(null)
         private set
@@ -247,25 +245,13 @@ class MainViewModel @Inject constructor(
         navController: NavHostController
     ) {
         try {
-            when (checkUserStatus()) {
-                ProfileSettingStatus.NEED_USER_INITIAL_SETUP -> {
-                    navController.navigate(Screen.StepInput.route)
-                }
-                ProfileSettingStatus.NEED_COUPLE_CONNECT,
-                ProfileSettingStatus.NEED_COUPLE_INITIAL_SETUP -> {
-                    // 둘 다 같은 화면으로 이동하므로 묶음 처리
-                    navController.navigate(Screen.OnboardingConnect.route)
-                }
-                ProfileSettingStatus.COMPLETED -> {
-                    isConnect = true
-                    navController.navigate(Screen.Home.route)
-                }
-            }.also {
-                debug("checkUserStatus : $it!")
-            }
-        } catch (
-            e: Exception
-        ) {
+            // 공통 로직 호출
+            val destination = getDestinationAndSaveStatus()
+
+            navController.navigate(destination)
+
+            debug("Navigated to: $destination")
+        } catch (e: Exception) {
             Toast.makeText(context, "로그인 실패", Toast.LENGTH_SHORT).show()
         }
     }
@@ -322,10 +308,6 @@ class MainViewModel @Inject constructor(
     private val _coupleKeyword = MutableStateFlow<List<CoupleKeyword>>(emptyList())
     val coupleKeyword: StateFlow<List<CoupleKeyword>> = _coupleKeyword
 
-    // 업데이트 함수
-    fun updateSelectedKeywords(newList: List<CoupleKeyword>) {
-        _coupleKeyword.value = newList
-    }
     // UI에 보여줄 전체 키워드 리스트 (디폴트 + 커스텀)
     private val _defaultKeywords = MutableStateFlow<List<KeywordInfo>>(emptyList())
     val defaultKeywords: StateFlow<List<KeywordInfo>> = _defaultKeywords
@@ -348,6 +330,7 @@ class MainViewModel @Inject constructor(
     // 화면 진입 시 호출: 디폴트 키워드 로딩
     // 1. 키워드 로드 함수 수정
     fun loadDefaultKeywords() {
+        debug("loadDefaultKeywords !")
         viewModelScope.launch {
             try {
                 val response = apiService.getDefaultKeywords()
@@ -400,6 +383,7 @@ class MainViewModel @Inject constructor(
 
                 if (response.isSuccessful && response.body()?.success == true) {
                     Log.d("API", "키워드 저장 성공")
+
                     onResult(true)
                 } else {
                     Log.e("API", "키워드 저장 실패: ${response.errorBody()?.string()}")
@@ -559,13 +543,12 @@ class MainViewModel @Inject constructor(
 
     private var nextCursor: String? = null
     var hasNext by mutableStateOf(true)
-    var isLoading by mutableStateOf(false)
 
     fun fetchArchives(isRefresh: Boolean = false) {
         // 로딩 중이거나, 새로고침이 아닌데 다음 페이지가 없으면 리턴
-        if (isLoading || (!isRefresh && !hasNext)) return
+        if (LoadingManager.isLoading || (!isRefresh && !hasNext)) return
 
-        isLoading = true
+        LoadingManager.show()
 
         // 새로고침이면 커서를 null로, 아니면 기존 nextCursor 사용
         val currentCursor = if (isRefresh) null else nextCursor
@@ -583,7 +566,7 @@ class MainViewModel @Inject constructor(
                     hasNext = data.hasNext
                 }
                 .onFailure { /* 에러 처리 */ }
-            isLoading = false
+            LoadingManager.hide()
         }
     }
     // 캘린더 화면용 데이터
@@ -603,9 +586,11 @@ class MainViewModel @Inject constructor(
                         QuestionDetailResponse(
                             coupleQuestionId = targetId ?: 0L, // 식별용
                             questionNumber = 0L,
-                            questionContent = "질문 내용", // 필요시 추가 필드 확인
+                            questionContent = group.question ?: "질문 내용", // 필요시 추가 필드 확인
                             myInfo = group.myInfo,
-                            partnerInfo = group.partnerInfo
+                            partnerInfo = group.partnerInfo,
+                            rawArchiveType = group.archiveType,
+                            date = date,
                         )
                     }
 
@@ -699,6 +684,7 @@ class MainViewModel @Inject constructor(
 
                     if (data != null) {
                         detailList = listOf(data)
+                        debug("detailList : $detailList")
                     }
                 }
             } catch (e: Exception) {
@@ -731,6 +717,7 @@ class MainViewModel @Inject constructor(
 
 
     fun loadEditableKeywords() {
+        debug("loadEditableKeywords !")
         viewModelScope.launch {
             val response = apiService.getEditableKeywords()
             if (response.isSuccessful) {
@@ -753,5 +740,76 @@ class MainViewModel @Inject constructor(
     private fun getSelectedKeyId(): CoupleKeyword? {
         val currentId = selectedKeywordId.value
         return _coupleKeyword.value.find { it.keywordId.toLong() == currentId }
+    }
+
+    fun deleteSingleArchive(archiveType: String, id: Long, date: String) {
+        viewModelScope.launch {
+            try {
+                val request = ArchiveItemRequest(archiveType, id, date)
+                val response = apiService.deleteArchive(request)
+
+                if (response.isSuccessful && response.body()?.success == true) {
+                    // 삭제 성공 시 리스트 새로고침 또는 로컬 데이터 제거
+                    fetchArchives(true)
+                    debug("개별 삭제 성공")
+                }
+            } catch (e: Exception) {
+                debug("삭제 오류: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteBulkArchives(items: List<ArchiveItemRequest>) {
+        viewModelScope.launch {
+            try {
+                val request = BulkDeleteRequest(items)
+                val response = apiService.deleteBulkArchives(request)
+
+                if (response.isSuccessful) {
+                    // 전체 삭제 성공 시 리스트 초기화 및 새로고침
+                    fetchArchives(true)
+                    debug("전체 삭제 성공")
+                }
+            } catch (e: Exception) {
+                debug("전체 삭제 오류: ${e.message}")
+            }
+        }
+    }
+
+    private fun checkStartDestinationAfterOnboarding(): Flow<String> = flow {
+        val token = tokenManager.getAccessTokenSync()
+
+        if (token.isNullOrBlank()) {
+            emit(Screen.Login.route)
+        } else {
+            try {
+                // 공통 로직 호출
+                val destination = getDestinationAndSaveStatus()
+                emit(destination)
+            } catch (e: Exception) {
+                emit(Screen.Login.route)
+            }
+        }
+    }
+
+    private suspend fun getDestinationAndSaveStatus(): String {
+        return try {
+            val status = checkUserStatus()
+
+            // COMPLETED 여부에 따라 Connect 상태 업데이트
+            val isCompleted = (status == ProfileSettingStatus.COMPLETED)
+            preferenceManager.updateConnectStatus(isCompleted)
+
+            // 상태별 목적지 결정
+            when (status) {
+                ProfileSettingStatus.NEED_USER_INITIAL_SETUP -> Screen.StepInput.route
+                ProfileSettingStatus.NEED_COUPLE_CONNECT,
+                ProfileSettingStatus.NEED_COUPLE_INITIAL_SETUP -> Screen.OnboardingConnect.route
+                ProfileSettingStatus.COMPLETED -> Screen.Home.route
+            }
+        } catch (e: Exception) {
+            debug("상태 체크 실패: ${e.message}")
+            throw e // 에러는 호출부에서 처리하도록 던짐
+        }
     }
 }

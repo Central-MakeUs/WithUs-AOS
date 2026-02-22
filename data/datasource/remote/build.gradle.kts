@@ -10,6 +10,13 @@ android {
     compileSdk = 35
     namespace = "org.withus.app.data.remote"
 
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+
+            consumerProguardFiles("consumer-rules.pro")
+        }
+    }
     defaultConfig {
         minSdk = 26       // 최소 API 레벨을 24로 설정 (DataStore와 Compose 권장 사양)
         targetSdk = 35    // 컴파일 버전과 맞춤

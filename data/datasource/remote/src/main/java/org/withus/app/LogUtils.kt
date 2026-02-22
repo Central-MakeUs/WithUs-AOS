@@ -8,10 +8,14 @@ private const val TAG = "WithUs"
 private val isEnableLogging = true
 
 private fun getCallerInfo(cls: Class<*>? = null): String {
-    val ste = Throwable().stackTrace
-
-    return "[${cls?.simpleName ?: ste[3].fileName}]" +
-            "[${ste[3].methodName}][${ste[3].lineNumber}]"
+    return try {
+        val ste = Throwable().stackTrace
+        val element = ste.getOrNull(3) ?: return ""
+        "[${cls?.simpleName ?: element.fileName}]" +
+                "[${element.methodName}][${element.lineNumber}]"
+    } catch (e: Exception) {
+        ""
+    }
 }
 
 fun verbose(vararg any: Any) {
