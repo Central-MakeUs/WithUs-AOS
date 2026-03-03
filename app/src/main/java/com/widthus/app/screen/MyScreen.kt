@@ -3,19 +3,24 @@ package com.widthus.app.screen
 import OnboardingConnectScreen
 import ImageBottomSheet
 import ProfileImagePicker
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,6 +59,7 @@ sealed class MyRoute(val route: String) {
     object Disconnect : MyRoute("disconnect")
     object ProfileEdit : MyRoute("profile_edit")
     object PartnerInfo : MyRoute("partner_info")
+    object ChildSafety : MyRoute("child_safety")
 }
 
 enum class EditMode { ME, PARTNER }
@@ -86,6 +92,9 @@ fun MyScreenEntry(
                     navController.navigate(MyRoute.ProfileEdit.route)
                 },
                 onNavigateToEditKeyword = onNavigateToEditKeyword,
+                onNavigateToChildSafety = {
+                    navController.navigate(MyRoute.ChildSafety.route)
+                },
                 joinDate = authViewModel.joinDate
             )
         }
@@ -131,6 +140,10 @@ fun MyScreenEntry(
             DisconnectScreen(onBack = { navController.popBackStack() }, onConfirmDisconnect = {
                 authViewModel.terminateCouple()
             })
+        }
+
+        composable(MyRoute.ChildSafety.route) {
+            ChildSafetyPolicyScreen(onBack = { navController.popBackStack() })
         }
 
 // 1. 내 프로필 편집
@@ -192,6 +205,7 @@ fun MyMainScreen(
     onNavigateToConnectInfo: () -> Unit,
     onEditProfile: () -> Unit,
     onNavigateToEditKeyword: () -> Unit,
+    onNavigateToChildSafety: () -> Unit,
     mediaManager: ImageMediaManager,
     joinDate: String,
     ) {
@@ -264,6 +278,9 @@ fun MyMainScreen(
             MyListItem("카카오 채널 문의하기", onClick = {
                 openUrl("https://open.kakao.com/o/svs9Bjfi")
             })
+
+            MyListItem("아동 보호 정책", onClick = onNavigateToChildSafety)
+
             MyListItem("앱 리뷰 남기기", onClick = {
                 // 구글 플레이스토어 링크 (패키지명 기준)
                 openUrl("market://details?id=${context.packageName}")
@@ -970,3 +987,58 @@ fun ProfileEditScreen(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChildSafetyPolicyScreen(onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("아동 보호 정책", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                navigationIcon = { BackButton(onBack) },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
+            )
+        }, containerColor = Color.White
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            Text(
+                text = """
+                    MAKEUS TEAM은 WITHUS(위더스) 서비스 내에서 아동의 안전을 최우선으로 하며, 아동 및 청소년을 대상으로 한 모든 형태의 성적 학대 및 착취(CSAE: Child Sexual Abuse and Exploitation) 행위를 엄격히 금지합니다.
+                    
+                    본 서비스 내에서 아동 성 착취물(CSAM)을 게시, 공유, 조장하거나 이와 관련된 활동을 하는 경우, 해당 콘텐츠는 즉시 삭제되며 계정은 영구 정지됩니다. 또한 관련 법률에 따라 수사 기관에 즉시 보고됩니다.
+                    
+                    WITHUS는 사용자 신고 기능을 통해 부적절한 콘텐츠를 실시간으로 모니터링하고 있으며, 아동 안전 관련 문제 발생 시 아래 연락처를 통해 전담 담당자에게 문의하실 수 있습니다.
+                    
+                    ◦ 아동 안전 전담 연락처: seoungbin0125@gmail.com
+                """.trimIndent(),
+                fontSize = 15.sp,
+                lineHeight = 22.sp,
+                color = Color(0xFF333333)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // 이메일 바로 문의하기 버튼 (선택 사항이지만 권장)
+            val context = LocalContext.current
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_SENDTO).apply {
+                        data = Uri.parse("mailto:seoungbin0125@gmail.com")
+                    }
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222222)),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("아동 안전 전담팀에 문의하기", color = Color.White)
+            }
+        }
+    }
+}
+
