@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,11 @@ fun NotificationScreen(
     viewModel: NotificationViewModel = hiltViewModel(),
     onBack: () -> Unit,
 ) {
+
+    BackHandler {
+        onBack()
+    }
+
     val context = LocalContext.current
     val notifications by viewModel.notifications.collectAsState()
 
@@ -90,7 +96,10 @@ fun NotificationScreen(
     var isNotificationGranted by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
             } else true
         )
     }
@@ -102,50 +111,49 @@ fun NotificationScreen(
         isNotificationGranted = granted
     }
 
-    // --- 분기 처리 시작 ---
+    // [B] 권한이 있는 경우: 원래 보려던 알림 리스트 화면
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("알림", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
+            )
+        },
+        containerColor = Color.White
+    ) { padding ->
+        if (!isNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            BasicContentScreen(
+                title = "알림을 허용해주세요.",
+                body = "알림을 허용하고\n상대방의 소식을 실시간으로 받아보세요.",
+                buttonText = "알림 설정하기",
+                onConnectClick = {
+                    // 이전에 거절한 적이 있는지 확인
+                    val shouldShowRationale =
+                        (context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+                            ?: false
 
-    if (!isNotificationGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        // [A] 권한이 없는 경우: 허용 유도 화면 (BasicContentScreen)
-        BasicContentScreen(
-            title = "알림을 허용해주세요.",
-            body = "알림을 허용하고\n상대방의 소식을 실시간으로 받아보세요.",
-            buttonText = "알림 설정하기",
-            onConnectClick = {
-                // 이전에 거절한 적이 있는지 확인
-                val shouldShowRationale = (context as? Activity)?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) ?: false
-
-                if (shouldShowRationale) {
-                    // 시스템 팝업 다시 띄우기
-                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                } else {
-                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (shouldShowRationale) {
+                        // 시스템 팝업 다시 띄우기
+                        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
 //                    // 영구 거절 상태일 수 있으므로 설정창으로 이동
 //                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
 //                        data = Uri.fromParts("package", context.packageName, null)
 //                    }
 //                    context.startActivity(intent)
+                    }
+                },
+                bottomBar = {
+                    // (선택) 하단바에 뒤로가기 버튼 등을 배치할 수 있습니다.
                 }
-            },
-            bottomBar = {
-                // (선택) 하단바에 뒤로가기 버튼 등을 배치할 수 있습니다.
-            }
-        )
-    } else {
-        // [B] 권한이 있는 경우: 원래 보려던 알림 리스트 화면
-        Scaffold(
-            topBar = {
-                CenterAlignedTopAppBar(
-                    title = { Text("알림", fontWeight = FontWeight.Bold) },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                        }
-                    },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.White)
-                )
-            },
-            containerColor = Color.White
-        ) { padding ->
+            )
+        } else {
             Column(modifier = Modifier.padding(padding)) {
                 if (notifications.isEmpty()) {
                     NotificationEmptyScreen(onBackClick = onBack)

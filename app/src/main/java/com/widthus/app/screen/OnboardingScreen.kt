@@ -96,7 +96,9 @@ fun OnboardingScreen(
             // 2. 메인 페이저
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.weight(1f).fillMaxWidth()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) { pageIndex ->
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -112,7 +114,7 @@ fun OnboardingScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.image_onboarding_step1),
+                            painter = painterResource(id = pages[pageIndex].imageRes),
                             contentDescription = null,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -224,36 +226,36 @@ fun LoginScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(80.dp))
-
-            // 1. 상단 로고 (여기에 이스터에그 심기)
-            Text(
-                text = "WITHÜS",
-                fontSize = 42.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.sp,
-                color = Color.Black,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null // 클릭 시 시각적 효과 제거 (비밀스럽게)
-                    ) {
-                        val currentTime = System.currentTimeMillis()
-                        // 1초 이내에 다시 클릭하면 카운트 증가
-                        if (currentTime - lastClickTime < 1000) {
-                            clickCount++
-                        } else {
-                            clickCount = 1
-                        }
-                        lastClickTime = currentTime
-
-                        if (clickCount >= 3) { // 5번 연속 클릭 시
-                            onTempLogin()
-                            clickCount = 0 // 초기화
-                        }
-                    }
-            )
+//            Spacer(modifier = Modifier.height(80.dp))
+//
+//            // 1. 상단 로고 (여기에 이스터에그 심기)
+//            Text(
+//                text = "WITHÜS",
+//                fontSize = 42.sp,
+//                fontWeight = FontWeight.Black,
+//                letterSpacing = 2.sp,
+//                color = Color.Black,
+//                modifier = Modifier
+//                    .clip(RoundedCornerShape(8.dp))
+//                    .clickable(
+//                        interactionSource = remember { MutableInteractionSource() },
+//                        indication = null // 클릭 시 시각적 효과 제거 (비밀스럽게)
+//                    ) {
+//                        val currentTime = System.currentTimeMillis()
+//                        // 1초 이내에 다시 클릭하면 카운트 증가
+//                        if (currentTime - lastClickTime < 1000) {
+//                            clickCount++
+//                        } else {
+//                            clickCount = 1
+//                        }
+//                        lastClickTime = currentTime
+//
+//                        if (clickCount >= 3) { // 5번 연속 클릭 시
+//                            onTempLogin()
+//                            clickCount = 0 // 초기화
+//                        }
+//                    }
+//            )
 
             // 중간 빈 공간을 밀어내기 위해 weight 사용
             Spacer(modifier = Modifier.weight(1f))
@@ -316,7 +318,22 @@ fun LoginScreen(
 
             // 4. 구글 로그인 버튼
             OutlinedButton(
-                onClick = onGoogleLogin,
+                onClick = {
+                    onTempLogin()
+//                    val currentTime = System.currentTimeMillis()
+//                    // 1초 이내에 다시 클릭하면 카운트 증가
+//                    if (currentTime - lastClickTime < 1000) {
+//                        clickCount++
+//                    } else {
+//                        clickCount = 1
+//                    }
+//                    lastClickTime = currentTime
+//
+//                    if (clickCount >= 3) { // 5번 연속 클릭 시
+//                        onTempLogin()
+//                        clickCount = 0 // 초기화
+//                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp),
@@ -334,7 +351,7 @@ fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "구글로 시작하기",
+                        text = "임시 로그인",
                         color = Color.Black,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Medium

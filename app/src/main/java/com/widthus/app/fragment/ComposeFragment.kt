@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -64,7 +65,13 @@ class ComposeFragment : Fragment() {
                         mutableStateOf(hasAllPermissions(context))
                     }
 
-                    AppNavigation()
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background // 정의한 background 색상 적용
+                    ) {
+                        val context = LocalContext.current
+                        AppNavigation()
+                    }
 
 //                    if (!permissionGranted) {
 //                        PermissionScreen {

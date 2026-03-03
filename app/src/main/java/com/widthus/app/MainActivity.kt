@@ -20,6 +20,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.withus.app.debug
 import org.withus.app.token.TokenManager
 import javax.inject.Inject
 
@@ -57,6 +58,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        intent?.data?.let { uri ->
+            if (uri.host == "withus.p-e.kr" && uri.path?.startsWith("/invite") == true) {
+                val inviteCode = uri.getQueryParameter("code")
+                debug("inviteCode : $inviteCode")
+            }
+        }
+
 //        checkAllPermissions()
         if (savedInstanceState == null) {
             navigateComposeFragment()

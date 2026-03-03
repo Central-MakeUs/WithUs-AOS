@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -436,6 +437,10 @@ fun TwelveCutFrame(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        val DidotFamily = FontFamily(
+            Font(R.font.didot_regular, FontWeight.Normal),
+        )
+
         // [2] 하단 Footer 영역 (타이틀 + 프로필)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -447,11 +452,10 @@ fun TwelveCutFrame(
                 Text(
                     text = title.ifEmpty { "제목을 입력해주세요" },
                     color = contentColor,
-                    fontSize = 20.sp, // 스크린샷처럼 크게
+                    fontSize = 38.sp, // 스크린샷처럼 크게
                     fontWeight = FontWeight.Bold,
                     fontStyle = FontStyle.Italic,
-                    fontFamily = FontFamily.Serif // 약간 감성적인 폰트
-                )
+                    fontFamily = DidotFamily,                )
             }
 
             // 오른쪽: 프로필 2개 (겹치게 또는 나란히)

@@ -68,10 +68,9 @@ interface ApiService {
     ): Response<CommonResponse<LoginResponse>>
 
 
-    @POST("/api/auth/temp/token/{id}")
+    @POST("/api/auth/temp/token2/{id}")
     suspend fun loginTemp(
         @Path("id") id: String,
-        @Query("fcmToken") fcmToken: String,
     ): Response<CommonResponse<LoginResponse>>
 
     @GET("/api/me/user/profile")

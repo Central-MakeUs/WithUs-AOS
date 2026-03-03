@@ -29,11 +29,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.OutlinedTextField
+import androidx.compose.material.TextFieldDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,7 +109,7 @@ fun AppNavigation(
     val mediaManager = rememberImageMediaManager()
 
     var showTempLoginDialog by remember { mutableStateOf(false) }
-    var tempIdInput by remember { mutableStateOf("bin42") }
+    var tempIdInput by remember { mutableStateOf("") }
 
     val startRoute by viewModel.startDestination.collectAsStateWithLifecycle()
 
@@ -132,7 +139,7 @@ fun AppNavigation(
 
 
     LaunchedEffect(startRoute) {
-        if (startRoute == Screen.Home.route) {
+        if (startRoute == Screen.Home.route || startRoute == Screen.OnboardingConnect.route) {
             authViewModel.getUserProfile()
         }
     }
@@ -175,8 +182,8 @@ fun AppNavigation(
 
                                         // 로그는 남기되, 사용자에게는 Toast로 표시
                                         Log.e("TAG", "로그인 실패: $errMsg", error)
-                                        Toast.makeText(context, "로그인 실패: $errMsg", Toast.LENGTH_LONG)
-                                            .show()
+//                                        Toast.makeText(context, "로그인 실패: $errMsg", Toast.LENGTH_LONG)
+//                                            .show()
 
                                         // 디버그용: 키 해시 출력 (원하면)
                                         val keyHash = Utility.getKeyHash(context)
@@ -190,6 +197,9 @@ fun AppNavigation(
                                             ) ||
                                             lower.contains("notsupported") || error::class.simpleName == "ClientError"
                                         ) {
+
+                                            Log.d("notsupported", "카카오 미설치 계정 로그인 시도 !")
+
                                             // 안전하게 계정 로그인 시도
                                             UserApiClient.instance.loginWithKakaoAccount(context) { accToken, accError ->
                                                 if (accError != null) {
@@ -217,11 +227,11 @@ fun AppNavigation(
 
                                                                 is ProfileLoadResult.Error -> {
                                                                     // 에러 메시지 토스트나 스낵바 표시
-                                                                    Toast.makeText(
-                                                                        context,
-                                                                        "로그인 실패: ${result.message}",
-                                                                        Toast.LENGTH_LONG
-                                                                    ).show()
+//                                                                    Toast.makeText(
+//                                                                        context,
+//                                                                        "로그인 실패: ${result.message}",
+//                                                                        Toast.LENGTH_LONG
+//                                                                    ).show()
 
                                                                 }
 
@@ -258,11 +268,11 @@ fun AppNavigation(
 
                                                     is ProfileLoadResult.Error -> {
                                                         // 에러 메시지 토스트나 스낵바 표시
-                                                        Toast.makeText(
-                                                            context,
-                                                            "로그인 실패: ${result.message}",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+//                                                        Toast.makeText(
+//                                                            context,
+//                                                            "로그인 실패: ${result.message}",
+//                                                            Toast.LENGTH_LONG
+//                                                        ).show()
 
                                                     }
 
@@ -403,8 +413,12 @@ fun AppNavigation(
                                 coroutineScope.launch {
                                     it
                                     viewModel.joinCouple(it).onSuccess {
+
                                         authViewModel.fetchCoupleProfile()
-                                        navController.navigate(Screen.ConnectComplete.route)
+
+                                        viewModel.navigateToNextScreenBasedOnStatus(
+                                            navController
+                                        )
                                     }.onFailure {
 
                                     }
@@ -443,9 +457,7 @@ fun AppNavigation(
                     composable(Screen.Invite.route) {
                         InviteScreen(
                             onBack = {
-                                if (authViewModel.currentUserInfo.nickname.text.isNotEmpty()) {
-                                    navController.navigate(Screen.OnboardingConnect.route)
-                                }
+                                navController.navigate(Screen.OnboardingConnect.route)
                             },
                             viewModel = viewModel
                         )
@@ -496,69 +508,86 @@ fun AppNavigation(
                 }
 
                 if (showTempLoginDialog) {
+
                     AlertDialog(
                         onDismissRequest = {
                             showTempLoginDialog = false
-                            tempIdInput = "" // 닫을 때 초기화
+                            tempIdInput = ""
                         },
-                        title = { Text("임시 로그인") },
+
+                        shape = RoundedCornerShape(28.dp),
+                        containerColor = Color.White,
+                        title = {
+                            Text(
+                                text = "임시 로그인",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF222222)
+                            )
+                        },
                         text = {
-                            Column {
-                                Text("사용할 아이디를 입력해주세요.")
-                                Spacer(modifier = Modifier.height(8.dp))
-                                TextField(
+                            Column(modifier = Modifier.padding(top = 8.dp)) {
+                                Text(
+                                    text = "지정된 아이디를 입력해주세요.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                OutlinedTextField(
                                     value = tempIdInput,
                                     onValueChange = { tempIdInput = it },
-                                    placeholder = { Text("bin3") },
+                                    placeholder = { Text("아이디를 입력하세요", color = Color.LightGray) },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = TextFieldDefaults.outlinedTextFieldColors(
+                                        focusedBorderColor = Color(0xFF222222), // 포커스 시 검은색 테두리
+                                        unfocusedBorderColor = Color(0xFFE0E0E0),
+                                        cursorColor = Color(0xFF222222)
+                                    )
                                 )
                             }
                         },
                         confirmButton = {
                             Button(
                                 onClick = {
-                                    if (tempIdInput.isNotBlank()) {
+                                    if (tempIdInput == "withustest@kakao.com") {
                                         showTempLoginDialog = false
-                                        // [핵심] 입력받은 아이디로 로그인 시도
                                         coroutineScope.launch {
                                             val isSuccess = authViewModel.handleTempLogin(tempIdInput)
                                             if (isSuccess) {
                                                 when (val result = authViewModel.getUserProfile()) {
                                                     is ProfileLoadResult.Success -> {
-                                                        viewModel.navigateToNextScreenBasedOnStatus(
-                                                            navController
-                                                        )
+                                                        viewModel.navigateToNextScreenBasedOnStatus(navController)
                                                     }
-
                                                     is ProfileLoadResult.Error -> {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "로그인 실패: ${result.message}",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+                                                        Toast.makeText(context, "실패: ${result.message}", Toast.LENGTH_LONG).show()
                                                     }
-
                                                     else -> {}
                                                 }
-                                            } else {
-                                                Toast.makeText(context, "서버 로그인 실패", Toast.LENGTH_SHORT)
-                                                    .show()
                                             }
-                                            tempIdInput = "" // 완료 후 초기화
+                                            tempIdInput = ""
                                         }
+                                    } else {
+                                        Toast.makeText(context, "아이디를 확인해주세요.", Toast.LENGTH_SHORT).show()
                                     }
-                                }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF222222)),
+                                modifier = Modifier.padding(horizontal = 4.dp)
                             ) {
-                                Text("로그인")
+                                Text("로그인", fontWeight = FontWeight.Bold, color = Color.White)
                             }
                         },
                         dismissButton = {
-                            TextButton(onClick = {
-                                showTempLoginDialog = false
-                                tempIdInput = ""
-                            }) {
-                                Text("취소")
+                            TextButton(
+                                onClick = {
+                                    showTempLoginDialog = false
+                                    tempIdInput = ""
+                                }
+                            ) {
+                                Text("취소", color = Color.Gray)
                             }
                         }
                     )
@@ -682,7 +711,11 @@ fun MainScreen(
                             onWithdraw = {
                                 navController.navigate(Screen.Login.route)
                             },
-                            isConnect = isConnect
+                            isConnect = isConnect,
+                            onDisconnect = {
+                                debug("onDisconnect !!!")
+                                navController.navigate(Screen.OnboardingConnect.route)
+                            }
                         )
                     }
                 }

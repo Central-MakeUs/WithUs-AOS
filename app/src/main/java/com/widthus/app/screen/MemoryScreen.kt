@@ -14,10 +14,16 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -61,8 +67,10 @@ import com.widthus.app.model.LocalUserInfo
 import com.widthus.app.viewmodel.MainViewModel
 import com.widthus.app.viewmodel.MemoryViewModel
 import com.withus.app.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.withus.app.debug
 import org.withus.app.model.MemoryStatus
 import org.withus.app.model.WeekMemorySummary
@@ -110,11 +118,23 @@ fun MemoryScreen(
     var showSummaryDialog by remember { mutableStateOf(false) }
     var selectedImageUrl by remember { mutableStateOf("") }
 
+    val writePermission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+
     // 1. 필요한 권한 설정
-    val requiredPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        Manifest.permission.READ_MEDIA_IMAGES
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
+    val targetPermission = when {
+        // Android 13(T) 이상: 사진 읽기 권한
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+            Manifest.permission.READ_MEDIA_IMAGES
+        }
+        // Android 10 ~ 12: MediaStore 사용 시 권한 없이 저장 가능하지만,
+        // 하위 호환성을 위해 READ_EXTERNAL_STORAGE 체크
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        // Android 9(P) 이하: 반드시 쓰기 권한(WRITE)이 있어야 저장 가능
+        else -> {
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        }
     }
 
     val launcher = rememberLauncherForActivityResult(
@@ -123,29 +143,20 @@ fun MemoryScreen(
         if (isGranted) {
             onCreateClick()
         } else {
-            // 권한 거부 시 토스트를 띄우고 설정으로 유도
-            Toast.makeText(context, "권한이 거부되었습니다. 설정에서 허용해 주세요.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "저장을 위해 권한이 필요합니다.", Toast.LENGTH_LONG).show()
         }
     }
 
 
     val handleButtonClick = {
-        val isGranted = ContextCompat.checkSelfPermission(context, requiredPermission) == PackageManager.PERMISSION_GRANTED
-
-        // 이전에 거부한 적이 있는지 확인
-        val shouldShowRationale = (context as? Activity)?.shouldShowRequestPermissionRationale(requiredPermission) ?: false
+        val isGranted = ContextCompat.checkSelfPermission(context, targetPermission) == PackageManager.PERMISSION_GRANTED
 
         if (isGranted) {
-            // 1. 이미 권한이 있으면 바로 실행
+            // 이미 권한이 있으면 실행
             onCreateClick()
         } else {
-            // 2. 권한이 없는 경우
-            if (shouldShowRationale) {
-                // 사용자가 한 번 거부했던 상태 -> 다시 시스템 팝업 띄우기
-                launcher.launch(requiredPermission)
-            } else {
-                launcher.launch(requiredPermission)
-            }
+            // 권한 요청 (런처 실행)
+            launcher.launch(targetPermission)
         }
     }
 
@@ -227,7 +238,9 @@ fun MemoryScreen(
 
                 // 상단 영역
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text("추억", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("추억", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 5.dp)
+                    )
                     Spacer(modifier = Modifier.height(20.dp))
                     ManualCreateBanner(
                         onClick = handleButtonClick, nickName = LocalUserInfo.current.nickname.text, LocalPartnerInfo.current.nickname.text
@@ -258,17 +271,18 @@ fun MemoryScreen(
                 Dialog(
                     onDismissRequest = { showSummaryDialog = false },
                     properties = DialogProperties(
-                        usePlatformDefaultWidth = false // 전체 화면을 채우기 위한 설정
+                        usePlatformDefaultWidth = false, // 너비 제한 해제
+                        decorFitsSystemWindows = false  // 시스템 윈도우 여백 무시 (전체 화면 핵심)
                     )
                 ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = Color.Black // 배경색 설정
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black)
                     ) {
-                        // 기존에 만드신 MonthlySummaryScreen 호출
                         MonthlySummaryScreen(
                             imageUrl = selectedImageUrl,
-                            onClose = { showSummaryDialog = false } // 닫기 기능 추가 권장
+                            onClose = { showSummaryDialog = false }
                         )
                     }
                 }
@@ -569,54 +583,46 @@ fun MonthlySummaryScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    var showSaveSuccessToast by remember { mutableStateOf(false) }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. 맨 뒷배경: 블러 처리
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = "블러 배경",
-            modifier = Modifier
-                .fillMaxSize()
-                .blur(40.dp),
-            contentScale = ContentScale.Crop
+        Image(
+            painter = painterResource(id = R.drawable.img_detail_memory_background),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.FillBounds
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.4f)) // 가독성을 위해 알파값 살짝 조정
-        )
+
 
         // 2. 화면 배치 (상단 닫기 버튼 + 중앙 이미지 + 하단 바)
         Column(modifier = Modifier.fillMaxSize()) {
-            // 상단 닫기 버튼 영역
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 16.dp, end = 16.dp),
-                contentAlignment = Alignment.TopEnd
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "닫기",
-                        tint = Color.White
-                    )
-                }
-            }
-
             // 상단 이미지 영역
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 8.dp, horizontal = 16.dp),
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
+
                 AsyncImage(
                     model = imageUrl,
                     contentDescription = "요약 이미지",
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit
+                    modifier = Modifier.fillMaxWidth(),
+                    contentScale = ContentScale.FillWidth
+                )
+
+                Image(
+                    painter = painterResource(id = R.drawable.img_close),
+                    contentDescription = "닫기",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd) // 우측 상단 고정
+                        .padding(top = 50.dp, end = 16.dp)          // 이미지 끝에서의 여백
+                        .size(36.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null // 클릭 시 물결 효과가 보기 싫다면 제거 가능
+                        ) { onClose() }
                 )
             }
 
@@ -624,20 +630,57 @@ fun MonthlySummaryScreen(
             QuestionDetailBottomBar(
                 onShare = {
                     scope.launch {
-                        getBitmapFromUrl(context, imageUrl)?.let { shareBitmap(context, it) }
+                        getBitmapFromUrl(context, imageUrl)?.let {
+                            shareBitmap(context, it)
+                            showSaveSuccessToast = true
+                            delay(2500L)
+                            showSaveSuccessToast = false
+                        }
                     }
                 },
                 onInstagram = {
                     scope.launch {
-                        getBitmapFromUrl(context, imageUrl)?.let { shareToInstagram(context, it) }
+                        getBitmapFromUrl(context, imageUrl)?.let {
+                            shareToInstagram(context, it)
+                            showSaveSuccessToast = true
+                            delay(2500L)
+                            showSaveSuccessToast = false
+                        }
                     }
                 },
                 onDownload = {
                     scope.launch {
-                        getBitmapFromUrl(context, imageUrl)?.let { saveBitmapToGallery(context, it) }
+
+                        getBitmapFromUrl(context, imageUrl)?.let {
+                            val uri = saveBitmapToGallery(context, it)
+                            debug("uri : $uri")
+                            withContext(Dispatchers.Main) {
+                                if (uri != null) {
+                                    // 저장이 성공하면 토스트를 띄우고 2.5초 대기 후 닫음
+                                    showSaveSuccessToast = true
+                                    delay(2500L)
+                                    showSaveSuccessToast = false
+                                } else {
+                                    Toast.makeText(context, "사진 저장에 실패했습니다.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+
                     }
                 }
             )
+        }
+
+
+        AnimatedVisibility(
+            visible = showSaveSuccessToast,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .align(Alignment.TopCenter) // 상단에 띄우고 싶다면 TopCenter, 하단이라면 BottomCenter
+                .padding(top = 80.dp)       // 위치에 맞게 여백 조절
+        ) {
+            SaveSuccessToast()
         }
     }
 }
@@ -655,5 +698,7 @@ suspend fun getBitmapFromUrl(context: Context, imageUrl: String): Bitmap? {
         (result.drawable as? BitmapDrawable)?.bitmap
     } else {
         null
+    }.also {
+        debug("getBitmapFromUrl : $it")
     }
 }

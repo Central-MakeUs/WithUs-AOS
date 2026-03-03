@@ -10,6 +10,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,7 +75,10 @@ import com.widthus.app.utils.LoadingManager
 import com.widthus.app.utils.Utils.shareImage
 import com.widthus.app.viewmodel.MainViewModel
 import com.withus.app.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.withus.app.debug
 import org.withus.app.model.ArchiveDetailItem
 import org.withus.app.model.ArchiveItemRequest
@@ -162,7 +170,7 @@ fun GalleryScreen(
                             title = {
                                 Text(
                                     text = "보관",
-                                    fontSize = 20.sp,
+                                    fontSize = 24.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(start = 5.dp)
                                 )
@@ -198,7 +206,7 @@ fun GalleryScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 16.dp)
+                                    .padding(bottom = 6.dp)
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -436,15 +444,15 @@ fun ToggleOption(
 ) {
     Box(
         modifier = modifier // 여기서 weight 등의 modifier를 적용받음
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(30.dp))
             .background(if (selected) Color.White else Color.Transparent)
             .clickable { onClick() }
-            .padding(vertical = 8.dp), // 상하 여백
+            .padding(vertical = 6.dp), // 상하 여백
         contentAlignment = Alignment.Center // ★ 텍스트 중앙 정렬 필수
     ) {
         Text(
             text = text,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = if (selected) Color.Black else Color.Gray,
             fontSize = 14.sp
         )
@@ -599,8 +607,8 @@ fun CalendarListView(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF7F7F7)),
-        contentPadding = PaddingValues(bottom = 20.dp), // 하단 여백
-        verticalArrangement = Arrangement.spacedBy(24.dp) // 카드 간 간격
+        contentPadding = PaddingValues(bottom = 20.dp, top = 10.dp), // 하단 여백
+        verticalArrangement = Arrangement.spacedBy(18.dp) // 카드 간 간격
     ) {
         // 리스트 아이템: 각 "달(Month)"을 그립니다.
         items(months) { yearMonth ->
@@ -827,7 +835,7 @@ fun ViewModeToggle(
         modifier = Modifier
             .fillMaxWidth() // 1. 전체 너비 차지
             .background(Color(0xFFF5F5F5), RoundedCornerShape(20.dp))
-            .padding(4.dp),
+            .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceBetween // 아이템 간 간격 균등 배치
     ) {
         // 2. 각 아이템에 weight(1f) 적용 -> 남은 공간을 1:1:1로 나눔
@@ -859,56 +867,29 @@ fun QuestionDetailBottomBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 32.dp, top = 16.dp),
+            .padding(bottom = 32.dp, top = 16.dp)
+            .padding(horizontal = 71.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. 일반 공유 버튼
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .background(Color.Black, CircleShape)
-                .clip(CircleShape) // 클릭 영역 제한
-                .clickable { onShare() }, contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Share,
-                contentDescription = "공유",
-                modifier = Modifier.size(24.dp),
-                tint = Color.White
-            )
-        }
 
-        // 2. 인스타그램 버튼
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .background(Color.Black, CircleShape)
-                .clip(CircleShape)
-                .clickable { onInstagram() }, contentAlignment = Alignment.Center
-        ) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_instargram),
-                contentDescription = "인스타그램",
-                modifier = Modifier.size(48.dp)
+        Image(
+            painter = painterResource(id = R.drawable.ic_bottom_share),
+            contentDescription = "공유",
+            modifier = Modifier.size(56.dp).clickable { onShare() },
             )
-        }
 
-        // 3. 다운로드 버튼
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .background(Color.Black, CircleShape)
-                .clip(CircleShape)
-                .clickable { onDownload() }, contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.FileDownload,
-                contentDescription = "저장",
-                modifier = Modifier.size(24.dp),
-                tint = Color.White
+        Image(
+            painter = painterResource(id = R.drawable.ic_instargram),
+            contentDescription = "공유",
+            modifier = Modifier.size(56.dp).clickable { onInstagram() },
             )
-        }
+
+        Image(
+            painter = painterResource(id = R.drawable.ic_bottom_download),
+            contentDescription = "공유",
+            modifier = Modifier.size(56.dp).clickable { onDownload() },
+        )
     }
 }
 
@@ -1057,6 +1038,8 @@ fun DetailListWrapper(
     isQuestion: Boolean
 ) {
 
+    var showSaveSuccessToast by remember { mutableStateOf(false) }
+
     debug("DetailListWrapper : items :${items.joinToString()}")
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1131,13 +1114,24 @@ fun DetailListWrapper(
                     onDownload = {
                         scope.launch {
                             val bitmap = graphicsLayer.toImageBitmap().asAndroidBitmap()
-                            saveBitmapToGallery(context, bitmap)
+                            val uri = saveBitmapToGallery(context, bitmap)
+                            withContext(Dispatchers.Main) {
+                                if (uri != null) {
+                                    // 저장이 성공하면 토스트를 띄우고 2.5초 대기 후 닫음
+                                    showSaveSuccessToast = true
+                                    delay(2500L)
+                                    showSaveSuccessToast = false
+                                } else {
+                                    Toast.makeText(context, "사진 저장에 실패했습니다.", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         }
                     }
                 )
 
             }}
     ) { paddingValues ->
+
         if (isImageNotExist) {
             ArchiveEmptyView()
         } else {
@@ -1469,6 +1463,46 @@ fun ArchiveActionBottomSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun SaveSuccessToast() {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        shadowElevation = 8.dp, // 이미지처럼 은은한 그림자 추가
+        modifier = Modifier.wrapContentSize()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)
+        ) {
+            // 검은색 원형 체크 아이콘
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .background(Color(0xFF222222), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "성공",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // 텍스트
+            Text(
+                text = "작업이 완료 되었어요!",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.Black
+            )
         }
     }
 }

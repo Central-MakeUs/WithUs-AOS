@@ -31,14 +31,16 @@ android {
         applicationId = "com.yeogijeogi.android.withus"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0"
+        versionCode = 10002
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
         //noinspection DataBindingWithoutKapt
+
+
         dataBinding = true
         buildConfig = true
         compose = true
@@ -62,7 +64,7 @@ dependencies {
     implementation(libs.bundles.camerax)
 
     implementation(project(":data:datasource:remote"))
-
+    implementation("io.coil-kt:coil-compose:2.6.0")
     implementation(libs.androidx.material3.android)
     implementation(libs.fragment.ktx)
     implementation(libs.androidx.ui)
@@ -74,6 +76,7 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.compose.runtime.livedata)
+    implementation(libs.androidx.compose.animation)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

@@ -3,6 +3,10 @@ package com.widthus.app.screen
 import OnboardingConnectScreen
 import ImageBottomSheet
 import ProfileImagePicker
+import android.R.attr.action
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -43,6 +48,7 @@ import coil.compose.AsyncImage
 import com.widthus.app.model.LocalPartnerInfo
 import com.widthus.app.model.LocalUserInfo
 import com.widthus.app.viewmodel.UiState
+import com.withus.app.R
 import org.withus.app.debug
 
 // --- 라우트 정의 ---
@@ -65,6 +71,7 @@ fun MyScreenEntry(
     authViewModel: AuthViewModel,
     onNavigateToEditKeyword: () -> Unit,
     onLogoutSuccess: () -> Unit,
+    onDisconnect: () -> Unit,
     onWithdraw: () -> Unit,
     mediaManager: ImageMediaManager,
     isConnect: Boolean,
@@ -102,7 +109,6 @@ fun MyScreenEntry(
         composable(MyRoute.DeleteWarning.route) {
             if (viewModel.deleteStep == 1) {
                 DeleteAccountWarningScreen(
-                    viewModel = viewModel,
                     onBack = { navController.popBackStack() },
                     onNext = { viewModel.updateDeleteStep(2) },
                     onMoveDisconnect = {
@@ -121,9 +127,7 @@ fun MyScreenEntry(
         composable(MyRoute.Disconnect.route) {
             LaunchedEffect(authViewModel.isDisconnectSuccess) {
                 if (authViewModel.isDisconnectSuccess) {
-                    navController.navigate(Screen.OnboardingConnect.route) {
-                        popUpTo(0) { inclusive = true }
-                    }
+                    onDisconnect()
                     authViewModel.resetDisconnectStatus()
                 }
             }
@@ -197,6 +201,7 @@ fun MyMainScreen(
     ) {
 
     val context = LocalContext.current
+    val packageName = context.packageName
 
     val openUrl = { url: String ->
         val intent =
@@ -251,7 +256,27 @@ fun MyMainScreen(
         // 설정 섹션
         item {
             SectionHeader("설정")
-            MyListItem("알림")
+            MyListItem("알림", onClick = {
+                val intent = Intent().apply {
+                    // Android 8.0(Oreo) 이상부터는 앱별 알림 설정 화면으로 바로 이동 가능
+                    action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
+
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+
+                    // 하위 호환성을 위한 설정 (필요 시)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+
+                try {
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    // 만약 위 액션이 실패할 경우 일반 애플리케이션 정보 화면으로 이동
+                    val fallbackIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = Uri.fromParts("package", packageName, null)
+                    }
+                    context.startActivity(fallbackIntent)
+                }
+            })
             MyListItem("일상 키워드 관리", onClick = onNavigateToEditKeyword)
             MyListItem("계정 관리", onClick = onNavigateToAccount)
             Divider(thickness = 8.dp, color = Color(0xFFF9F9F9))
@@ -340,7 +365,6 @@ fun AccountManagementScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeleteAccountWarningScreen(
-    viewModel: MainViewModel,
     onBack: () -> Unit,
     onNext: () -> Unit,
     onMoveDisconnect: () -> Unit,
@@ -378,14 +402,28 @@ fun DeleteAccountWarningScreen(
             Text("정말 WITHUS를 떠나시나요?", fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Spacer(modifier = Modifier.height(24.dp))
 
+//            AsyncImage(
+//                model = R.drawable.img_onboarding_connect_invite,
+//                contentDescription = null,
+//                modifier = Modifier.size(200.dp)
+//            )
+
             // 이미지 플레이스홀더
-            Box(
+             AsyncImage(
+                model = LocalUserInfo.current.serverProfileUrl, // URL이 null이거나 비어있어도 괜찮습니다.
+                contentDescription = "프로필 이미지",
+                placeholder = painterResource(R.drawable.img_profile_person), // 로딩 중에 보여줄 이미지
+                error = painterResource(R.drawable.img_profile_person),       // 로딩 실패 시 보여줄 이미지
+                fallback = painterResource(R.drawable.img_profile_person),    // URL이 null일 때 보여줄 이미지
                 modifier = Modifier
                     .size(200.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color(0xFFEEEEEE))
-                    .align(Alignment.CenterHorizontally)
+                    .align(Alignment.CenterHorizontally),
+                contentScale = ContentScale.Crop // 이미지가 영역에 꽉 차게 조절 (권장)
             )
+
+
             Spacer(modifier = Modifier.height(32.dp))
 
             // 경고 문구
@@ -479,9 +517,11 @@ fun DeleteAccountReasonScreen(
         "앱을 자주 사용하지 않아요", "사용 방법이 복잡하거나 불편했어요", "연인과 헤어졌어요", "제가 필요로 하는 기능이 부족했어요", "기타"
     )
     var selectedReason by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     LaunchedEffect(viewModel.isDeleteAccountSuccess) {
         if (viewModel.isDeleteAccountSuccess) {
+            Toast.makeText(context, "회원 탈퇴 되었습니다.", Toast.LENGTH_LONG).show()
             onNavigateToLogin()
         }
     }
@@ -595,6 +635,9 @@ fun DisconnectScreen(onBack: () -> Unit, onConfirmDisconnect: () -> Unit) {
             AsyncImage(
                 model = LocalPartnerInfo.current.serverProfileUrl,
                 contentDescription = "Profile Image",
+                placeholder = painterResource(R.drawable.img_profile_person), // 로딩 중에 보여줄 이미지
+                error = painterResource(R.drawable.img_profile_person),       // 로딩 실패 시 보여줄 이미지
+                fallback = painterResource(R.drawable.img_profile_person),    // URL이 null일 때 보여줄 이미지
                 modifier = Modifier
                     .size(200.dp) // 크기 설정
                     .clip(CircleShape) // 원형으로 자르기
@@ -886,7 +929,7 @@ fun ProfileEditScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = 16.dp)
             ) {
                 Text("닉네임", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -940,6 +983,7 @@ fun ProfileEditScreen(
                     onClick = onNavigateToDisconnect,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .height(56.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Black),
                     shape = RoundedCornerShape(8.dp)

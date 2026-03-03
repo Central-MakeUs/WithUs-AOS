@@ -90,6 +90,7 @@ import org.withus.app.model.CoupleQuestionData
 import org.withus.app.model.JoinCouplePreviewData
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -1567,7 +1568,9 @@ fun KeywordSelectionScreen(
 
             Text(
                 "새로운 키워드를 이후에 추가할 수 있어요",
-                fontSize = 18.sp,
+                fontSize = 16.sp,
+                color = Color(0xFF919191)
+
             )
 
             Spacer(modifier = Modifier.height(70.dp))
@@ -1620,7 +1623,7 @@ fun KeywordSelectionScreen(
             Spacer(modifier = Modifier.weight(1f))
 
             WithUsButton(
-                text = if (isKeywordInit) "수정하기" else "다음",
+                text = if (isKeywordInit) "수정하기" else "완료",
                 enabled = isNextEnabled, // 2. 여기 조건 적용
                 onClick = {
                     // ViewModel의 API 호출 함수 실행
@@ -1805,7 +1808,7 @@ fun KeywordChip(
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-            fontSize = 16.sp,
+            fontSize = 14.sp,
             color = if (isSelected) Color.White else if (isAddButton) Color.Gray else Color.Black,
             textAlign = TextAlign.Center
         )
@@ -1940,8 +1943,8 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = tabTitle,
-                            fontSize = 16.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (isSelected) Color.Black else Color.Gray,
                             modifier = Modifier.padding(vertical = 12.dp)
                         )
@@ -1961,10 +1964,10 @@ fun HomeScreen(
                     .fillMaxSize()
                     .padding(horizontal = 24.dp)
                     .padding(bottom = 38.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (selectedMainTab == MainTab.TODAY_QUESTION) {
-                    Spacer(modifier = Modifier.height(30.dp))
+                    Spacer(modifier = Modifier.height(15.dp))
                     TodayQuestionContentLegacy(
                         selectedTab = MainTab.TODAY_QUESTION, // 탭 정보 전달
                         data = dailyQuestionData, // 질문용 데이터
@@ -1975,13 +1978,14 @@ fun HomeScreen(
                         mediaManager = mediaManager,
                     )
                 } else {
+                    Spacer(modifier = Modifier.height(12.dp))
+
                     if (keywords.isEmpty()) {
-                        Spacer(modifier = Modifier.height(30.dp))
                         DailyEmptyContent(onRegisterClick = onNavigateToKeywordSelect)
                     } else {
-                        Spacer(modifier = Modifier.height(12.dp))
                         LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth()
+                            .padding(vertical = 16.dp),
                             horizontalArrangement = Arrangement.Center
                         ) {
                             items(keywords) { keywordInfo ->
@@ -1991,18 +1995,18 @@ fun HomeScreen(
                                     selectedKeywordId == keywordInfo.keywordId.toLong()
 
                                 Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isSelected) Color(0xFFE95053) else Color.White,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFFE95053) else Color(0xFFE0E0E0)
+                                    ),
                                     modifier = Modifier
                                         .padding(horizontal = 4.dp)
                                         .clickable {
                                             // 클릭 시 해당 ID를 선택하고 데이터를 불러옴
                                             viewModel.selectKeyword(keywordInfo.keywordId.toLong())
                                         },
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = Color.White,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) Color(0xFFF05A5A) else Color(0xFFE0E0E0)
-                                    )
                                 ) {
                                     Text(
                                         text = keywordInfo.content,
@@ -2010,24 +2014,30 @@ fun HomeScreen(
                                             horizontal = 16.dp,
                                             vertical = 8.dp
                                         ),
-                                        color = if (isSelected) Color(0xFFF05A5A) else Color.Gray
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        color = if (isSelected) Color.White else Color(0xFF1C1C1E)
                                     )
                                 }
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        // 공통 컨텐츠 영역 호출
-                        TodayQuestionContentLegacy(
-                            selectedTab = MainTab.TODAY_DAILY, // 탭 정보 전달
-                            data = viewModel.keywordDailyData, // API 조회 결과
-                            onUpload = { uri -> viewModel.uploadDailyImage(uri) }, // 현재 선택된 ID로 업로드
-                            onPoke = { viewModel.pokePartner() },
-                            showPokeDialog = viewModel.showPokeSuccessDialog,
-                            onDismissPokeDialog = { viewModel.dismissPokeDialog() },
-                            mediaManager = mediaManager,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            // 공통 컨텐츠 영역 호출
+                            TodayQuestionContentLegacy(
+                                selectedTab = MainTab.TODAY_DAILY, // 탭 정보 전달
+                                data = viewModel.keywordDailyData, // API 조회 결과
+                                onUpload = { uri -> viewModel.uploadDailyImage(uri) }, // 현재 선택된 ID로 업로드
+                                onPoke = { viewModel.pokePartner() },
+                                showPokeDialog = viewModel.showPokeSuccessDialog,
+                                onDismissPokeDialog = { viewModel.dismissPokeDialog() },
+                                mediaManager = mediaManager,
+                            )
+                        }
                     }
                 }
             }
@@ -2133,12 +2143,12 @@ fun TodayQuestionContentLegacy(
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Icon(
-                                        painterResource(id = android.R.drawable.ic_input_add),
+                                        painterResource(id = R.drawable.ic_poke),
                                         null,
                                         tint = Color.White
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("콕 찌르기", fontWeight = FontWeight.Bold)
+                                    Text("콕 찌르기", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -2161,11 +2171,13 @@ fun TodayQuestionContentLegacy(
             Box(modifier = Modifier.fillMaxSize()) {
                 // 1. 배경 설정 (상대방만 보냈을 경우 블러 이미지 배경)
                 if (isPartnerOnly) {
+                    debug("isPartnerOnly ! ")
                     SubcomposeAsyncImage(
                         model = partnerInfo?.questionImageUrl,
                         contentDescription = null,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer(alpha = 0.4f)
                             .blur(30.dp),
                         contentScale = ContentScale.Crop,
                         // [핵심] 로딩 중일 때 표시할 UI
@@ -2188,11 +2200,11 @@ fun TodayQuestionContentLegacy(
                             )
                         }
                     )
-                    // 이미지 위를 어둡게 덮어서 글씨 가독성 확보
+
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.3f))
+                            .background(Color.Black.copy(alpha = 0.5f))
                     )
                 }
 
@@ -2499,22 +2511,17 @@ fun LockedCardLayout(
 
 @Composable
 fun DailyEmptyContent(onRegisterClick: () -> Unit) {
-    // 1. 전체 배경 (회색)
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFFFFFFF)) // 배경색 (이미지와 유사한 연회색)
-            .padding(horizontal = 20.dp), // 좌우 여백
-        contentAlignment = Alignment.Center // 화면 중앙 정렬
+        modifier = Modifier.fillMaxSize(), // 부모의 남은 영역을 꽉 채움
+        contentAlignment = Alignment.Center
     ) {
-        // 2. 카드 영역 (하얀색 박스)
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
-                .wrapContentHeight(), // 내용은 내용물만큼만 높이 차지
-            shape = RoundedCornerShape(24.dp), // 둥근 모서리 (이미지와 유사하게)
+                .fillMaxWidth(0.9f) // 화면 너비의 90% 정도만 차지하게
+                .wrapContentHeight(),
+            shape = RoundedCornerShape(24.dp),
             color = Color.White,
-            shadowElevation = 4.dp // 살짝 그림자 추가 (선택사항, 입체감)
+            shadowElevation = 4.dp
         ) {
             // 3. 카드 내부 내용물
             Column(

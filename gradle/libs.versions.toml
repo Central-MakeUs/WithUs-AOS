@@ -33,6 +33,7 @@ accompanist-pager = "0.34.0"
 ksp = "2.0.21-1.0.28"
 room = "2.6.1"
 runtimeLivedata = "1.10.3"
+animation = "1.10.3"
 
 [libraries]
 androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavigationCompose" }
@@ -82,6 +83,7 @@ androidx-room-runtime = { group = "androidx.room", name = "room-runtime", versio
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 androidx-compose-runtime-livedata = { group = "androidx.compose.runtime", name = "runtime-livedata", version.ref = "runtimeLivedata" }
+androidx-compose-animation = { group = "androidx.compose.animation", name = "animation", version.ref = "animation" }
 [bundles]
 camerax = ["camerax-core", "camerax-camera2", "camerax-lifecycle", "camerax-view"]
 

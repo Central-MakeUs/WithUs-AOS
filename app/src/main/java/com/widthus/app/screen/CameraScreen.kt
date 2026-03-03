@@ -200,6 +200,7 @@ fun PhotoEditorScreen(
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     isSaving = false
+                    debug("\"에러 발생: ${e.message}\" !")
                     Toast.makeText(context, "에러 발생: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -450,64 +451,53 @@ fun DraggableSticker(
     }
 }
 
-// --- [추가 유틸리티] 이미지 저장 관련 함수 ---
-
-// Picture 객체에서 Bitmap 생성
-fun createBitmapFromPicture(picture: Picture): Bitmap {
-    val bitmap = Bitmap.createBitmap(
-        picture.width,
-        picture.height,
-        Bitmap.Config.ARGB_8888
-    )
-
-    val canvas = Canvas(bitmap)
-    canvas.drawColor(android.graphics.Color.TRANSPARENT)
-    canvas.drawPicture(picture)
-    return bitmap
-}
 
 // 비트맵을 갤러리(MediaStore)에 저장
-suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Uri? {
+suspend fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Uri? = withContext(Dispatchers.IO) {
     val filename = "withus_photo_${System.currentTimeMillis()}.jpg"
-    var fos: OutputStream? = null
-    var imageUri: Uri? = null
     val contentResolver = context.contentResolver
 
-    try {
-        val contentValues = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(
-                    MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/WithUs"
-                )
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-        }
+    // 1. 저장할 위치와 파일 정보 설정
+    val contentValues = ContentValues().apply {
+        put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+        put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
 
-        imageUri =
-            contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+        // Android 10(Q) 이상을 위한 설정
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/WithUs")
+            put(MediaStore.MediaColumns.IS_PENDING, 1) // 쓰기 작업 중에는 다른 앱이 접근 못하게 차단
+        }
+    }
+
+    var imageUri: Uri? = null
+
+    try {
+        // 2. MediaStore에 이미지 엔트리 삽입
+        imageUri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
 
         imageUri?.let { uri ->
-            fos = contentResolver.openOutputStream(uri)
-            fos?.let { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+            // 3. 실제 데이터를 스트림으로 쓰기
+            contentResolver.openOutputStream(uri)?.use { outputStream ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)) {
+                    throw IOException("비트맵 압축 및 저장 실패")
+                }
+            }
 
+            // 4. Android 10 이상: 작업 완료 신호 보내기
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 contentValues.clear()
                 contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 contentResolver.update(uri, contentValues, null, null)
             }
+            uri // 성공 시 Uri 반환
         }
-    } catch (e: IOException) {
+    } catch (e: Exception) {
         e.printStackTrace()
-        imageUri = null
-    } finally {
-        fos?.close()
+        // 실패 시 삽입했던 데이터가 있다면 삭제
+        imageUri?.let { contentResolver.delete(it, null, null) }
+        null
     }
-    return imageUri
 }
-
 
 // --- 기존 코드 유지 ---
 @Composable
@@ -830,39 +820,52 @@ fun PhotoFlowDialog(
 ) {
     val context = LocalContext.current
 
-    // 1. 현재 권한 상태 체크
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-        )
+    // 1. OS 버전에 따른 필요 권한 정의 (Android 9 이하는 쓰기 권한 필수)
+    val needsStoragePermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P
+    val requiredPermissions = if (needsStoragePermission) {
+        arrayOf(Manifest.permission.CAMERA, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+    } else {
+        arrayOf(Manifest.permission.CAMERA)
     }
 
-    // 2. 권한 요청 런처
+    // 초기 권한 상태 체크 함수
+    fun checkAllPermissions(): Boolean {
+        return requiredPermissions.all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    var hasAllPermissions by remember { mutableStateOf(checkAllPermissions()) }
+
+    // 2. 여러 권한을 동시에 요청하는 런처로 변경
     val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        hasCameraPermission = isGranted
-        if (!isGranted) {
-            // 사용자가 거부했을 경우 바로 캔슬 호출 (다이얼로그 닫힘)
-            Toast.makeText(context, "카메라 권한이 필요합니다.", Toast.LENGTH_SHORT).show()
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val allGranted = permissions.values.all { it }
+        hasAllPermissions = allGranted
+
+        if (!allGranted) {
+            val msg = if (needsStoragePermission) "카메라 및 저장 권한이 필요합니다." else "카메라 권한이 필요합니다."
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             onCancel()
         }
     }
 
-    // 3. 다이얼로그가 처음 뜰 때 권한이 없다면 요청
+    // 3. 처음 실행 시 권한 요청
     LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
-            launcher.launch(Manifest.permission.CAMERA)
+        if (!hasAllPermissions) {
+            launcher.launch(requiredPermissions)
         }
     }
 
-    // 4. 권한이 있을 때만 Dialog를 보여줌
-    if (hasCameraPermission) {
+    // 4. 모든 권한이 있을 때만 Dialog 표시
+    if (hasAllPermissions) {
         Dialog(
             onDismissRequest = onCancel,
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
-                dismissOnBackPress = true
+                dismissOnBackPress = true,
+                decorFitsSystemWindows = false
             )
         ) {
             Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {

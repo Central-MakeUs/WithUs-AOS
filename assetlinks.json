@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.yeogijeogi.android.withus",
+      "sha256_cert_fingerprints": [
+        "D5:00:6B:73:6C:2E:0F:A4:76:14:7B:50:72:E3:DA:D0:73:77:46:BD:BD:F0:20:39:B7:42:ED:0F:0E:EE:F7:77"
+      ]
+    }
+  }
+]
+

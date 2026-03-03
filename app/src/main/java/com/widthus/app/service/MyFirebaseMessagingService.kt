@@ -64,7 +64,7 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             }
         }
 
-//        showNotification(title, body)
+        showNotification(title, body)
         updateWidget(imageUrl, title)
     }
 

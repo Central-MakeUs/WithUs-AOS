@@ -24,7 +24,7 @@ public class DemoApplication extends Application {
         super.onCreate();
         instance = this;
 
-        KakaoSdk.init(this, "94d0bc6cedd010ec852d5c8be7c9113a");
+        KakaoSdk.init(this, "6b31fa2ec8c3f03f01844c279953f769");
 
 //        if (BuildConfig.DEBUG) {
 //            Timber.plant(new Timber.DebugTree());
